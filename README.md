@@ -1,4 +1,5 @@
 # bluecollar-job-crawler
+<<<<<<< HEAD
 
 Project magang MyRobin Tech Intern: mengumpulkan lowongan kerja **blue-collar** (driver, kurir, staf gudang, security, cleaning service, operator produksi, dan sejenisnya) dari berbagai sumber, menyimpannya sebagai **CSV**, lalu menyiapkannya untuk diimpor ke **PostgreSQL**.
 
