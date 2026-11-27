@@ -1,29 +1,348 @@
+/**
+ * Orchestrator utama — entry point crawler.
+ * Menyatukan semua modul: config, logger, checkpoint,
+ * collector, extractor, normalizer, validator, dan CSV writer.
+ *
+ * Jalankan: npm run crawl
+ */
+
+import { loadConfig }          from "./config.ts";
+import { createLogger }        from "./logger.ts";
+import { CheckpointManager }   from "./checkpoint.ts";
+import { TelegramCollector }   from "./sources/telegram.ts";
+import { extractJobInfo }      from "./extractor.ts";
+import { normalizeJob }        from "./normalizer.ts";
+import { validateJob, statusLabel } from "./validator.ts";
 import { writeJobPostingsCsv } from "./csv.ts";
-import type { JobPosting } from "./job-posting.ts";
+import { dedupeHash }          from "./job-posting.ts";
+import type { JobPosting }     from "./job-posting.ts";
+import type { ExecutionSummary } from "./logger.ts";
 
-export interface Crawler {
-  name: string;
-  crawl(): Promise<JobPosting[]>;
-}
+// ---------------------------------------------------------------------------
+// Lock — cegah dua proses jalan bersamaan
+// ---------------------------------------------------------------------------
 
-// Daftarkan crawler baru di sini, misalnya: import { telegramCrawler } from "./sources/telegram.ts";
-const crawlers: Crawler[] = [];
+import { open, unlink } from "node:fs/promises";
+import { resolve }      from "node:path";
 
-const rows: JobPosting[] = [];
-const seen = new Set<string>();
+const LOCK_FILE = resolve("data/.crawler.lock");
 
-for (const crawler of crawlers) {
+async function acquireLock(): Promise<boolean> {
   try {
-    const found = await crawler.crawl();
-    const fresh = found.filter((row) => !seen.has(row.dedupe_hash) && seen.add(row.dedupe_hash));
-    rows.push(...fresh);
-    console.log(`${crawler.name}: ${found.length} ditemukan, ${fresh.length} baru`);
-  } catch (err) {
-    console.error(`${crawler.name} gagal: ${(err as Error).message}`);
+    // "wx" = buat file baru, gagal jika sudah ada
+    const fh = await open(LOCK_FILE, "wx");
+    await fh.writeFile(String(process.pid), "utf8");
+    await fh.close();
+    return true;
+  } catch {
+    return false;
   }
 }
 
-const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-const output = `data/output/jobs-${day}.csv`;
-await writeJobPostingsCsv(rows, output);
-console.log(`${rows.length} baris ditulis ke ${output}`);
+async function releaseLock(): Promise<void> {
+  try {
+    await unlink(LOCK_FILE);
+  } catch {
+    // Tidak apa-apa jika file sudah tidak ada
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
+
+async function main(): Promise<void> {
+  // ── Lock ────────────────────────────────────────────────────────────────
+  const locked = await acquireLock();
+  if (!locked) {
+    console.error(
+      "[orchestrator] Proses lain sedang berjalan (lock file ada). " +
+      "Jika tidak ada proses lain, hapus data/.crawler.lock secara manual."
+    );
+    process.exit(1);
+  }
+
+  // Pastikan lock selalu dilepas saat keluar
+  const cleanup = async () => {
+    await releaseLock();
+  };
+  process.on("exit",    () => { releaseLock(); });
+  process.on("SIGINT",  async () => { await cleanup(); process.exit(0); });
+  process.on("SIGTERM", async () => { await cleanup(); process.exit(0); });
+
+  const startTime = new Date();
+
+  // ── Config ──────────────────────────────────────────────────────────────
+  let config;
+  try {
+    config = await loadConfig();
+  } catch (err) {
+    console.error("[orchestrator] Gagal load config:", (err as Error).message);
+    await releaseLock();
+    process.exit(1);
+  }
+
+  // ── Logger ──────────────────────────────────────────────────────────────
+  const log = createLogger({
+    logFile:  `logs/crawler-${startTime.toISOString().slice(0, 10)}.log`,
+    minLevel: (process.env.LOG_LEVEL as "DEBUG" | "INFO" | undefined) ?? "INFO",
+  });
+
+  log.info("orchestrator", "Crawler dimulai.", {
+    activeChannels: config.channels.filter((c) => c.active).length,
+    totalChannels:  config.channels.length,
+  });
+
+  // ── Checkpoint ──────────────────────────────────────────────────────────
+  const checkpoint = new CheckpointManager(config.storage.checkpointFile);
+  try {
+    await checkpoint.load();
+    log.info("orchestrator", "Checkpoint dimuat.", checkpoint.summary());
+  } catch (err) {
+    log.fatal("orchestrator", "Gagal load checkpoint.", err);
+    await releaseLock();
+    process.exit(1);
+  }
+
+  // ── Telegram Collector ──────────────────────────────────────────────────
+  const collector = new TelegramCollector(config, checkpoint, log);
+  try {
+    await collector.connect();
+  } catch {
+    log.fatal("orchestrator", "Gagal konek ke Telegram. Proses dihentikan.");
+    await releaseLock();
+    process.exit(1);
+  }
+
+  // ── Counters ─────────────────────────────────────────────────────────────
+  const counters = {
+    channelsProcessed: 0,
+    messagesRetrieved: 0,
+    messagesProcessed: 0,
+    accepted:          0,
+    review:            0,
+    rejected:          0,
+    duplicates:        0,
+    failed:            0,
+  };
+
+  // dedupe set — cegah hash yang sama masuk dua kali dalam satu run
+  const seenHashes = new Set<string>();
+
+  // Tampung hasil accepted untuk ditulis ke CSV
+  const acceptedRows: JobPosting[] = [];
+
+  // ── Per-channel processing ───────────────────────────────────────────────
+  const activeChannels = config.channels.filter((c) => c.active);
+
+  for (const channel of activeChannels) {
+    const chLog = log.forChannel(channel.username);
+    counters.channelsProcessed++;
+
+    // Ambil pesan
+    let rawMessages;
+    try {
+      rawMessages = await collector.collectChannel(channel);
+    } catch (err) {
+      chLog.error(
+        "orchestrator",
+        "Gagal ambil pesan dari channel, dilanjutkan ke channel berikutnya.",
+        err
+      );
+      counters.failed++;
+      continue;
+    }
+
+    counters.messagesRetrieved += rawMessages.length;
+
+    if (rawMessages.length === 0) {
+      chLog.info("orchestrator", "Tidak ada pesan baru.");
+      continue;
+    }
+
+    // Proses pesan satu per satu — urut dari terlama ke terbaru
+    let lastSuccessfulId = checkpoint.getLastMessageId(channel.username);
+
+    for (const raw of rawMessages) {
+      const msgLog = chLog.forMessage(raw.messageId);
+
+      try {
+        // Teks untuk diproses
+        const text = raw.fullText ?? raw.text ?? raw.caption ?? "";
+
+        if (text.trim().length === 0) {
+          msgLog.debug("orchestrator", "Pesan tanpa teks, dilewati.");
+          // Tetap update checkpoint — pesan ini sudah ditangani
+          lastSuccessfulId = raw.messageId;
+          continue;
+        }
+
+        // ── Extract ──────────────────────────────────────────────────────
+        const extracted = extractJobInfo(text);
+
+        // ── Normalize ────────────────────────────────────────────────────
+        const normalized = normalizeJob(extracted, text);
+
+        // ── Validate ─────────────────────────────────────────────────────
+        const validation = validateJob(normalized, text);
+
+        counters.messagesProcessed++;
+
+        msgLog.debug("orchestrator", `Status: ${statusLabel(validation.status)}`, {
+          jobTitle:  normalized.jobTitle,
+          category:  normalized.category,
+          reasons:   validation.reasons,
+        });
+
+        // ── Deduplikasi ───────────────────────────────────────────────────
+        if (validation.status === "accepted") {
+          if (!normalized.jobTitle || !normalized.category) {
+            // Seharusnya tidak terjadi jika validator benar, tapi jaga-jaga
+            validation.status = "review" as typeof validation.status;
+          } else {
+            const hash = dedupeHash({
+              source:        "telegram",
+              title:         normalized.jobTitle,
+              company_name:  normalized.companyName ?? undefined,
+              location_city: normalized.locationCity ?? undefined,
+            });
+
+            if (seenHashes.has(hash)) {
+              msgLog.debug("orchestrator", "Duplikat dalam run ini, dilewati.");
+              counters.duplicates++;
+              lastSuccessfulId = raw.messageId;
+              continue;
+            }
+
+            seenHashes.add(hash);
+
+            // ── Buat JobPosting ───────────────────────────────────────────
+            const posting: JobPosting = {
+              source:           "telegram",
+              source_url:       raw.sourceUrl,
+              source_post_id:   String(raw.messageId),
+              dedupe_hash:      hash,
+              title:            normalized.jobTitle,
+              company_name:     normalized.companyName ?? undefined,
+              category:         normalized.category,
+              employment_type:  normalized.employmentType ?? undefined,
+              location_city:    normalized.locationCity ?? undefined,
+              location_province: normalized.locationProvince ?? undefined,
+              salary_min:       normalized.salaryMin ?? undefined,
+              salary_max:       normalized.salaryMax ?? undefined,
+              salary_period:    normalized.salaryPeriod ?? undefined,
+              requirements:     normalized.requirements ?? undefined,
+              apply_contact:    normalized.applyContact ?? undefined,
+              raw_text:         normalized.normalizedText,
+              posted_at:        raw.messageDate.toISOString(),
+              crawled_at:       new Date().toISOString(),
+            };
+
+            acceptedRows.push(posting);
+            counters.accepted++;
+          }
+        }
+
+        if (validation.status === "review") {
+          counters.review++;
+          chLog.info("orchestrator", "Masuk review.", {
+            messageId: raw.messageId,
+            reasons:   validation.reasons,
+          });
+        }
+
+        if (validation.status === "rejected") {
+          counters.rejected++;
+        }
+
+        // Checkpoint maju hanya setelah pesan ini selesai ditangani
+        lastSuccessfulId = raw.messageId;
+
+      } catch (err) {
+        counters.failed++;
+        msgLog.error(
+          "orchestrator",
+          "Gagal memproses pesan. Checkpoint tidak maju.",
+          err
+        );
+        // JANGAN update lastSuccessfulId — pesan ini harus diulang
+      }
+    } // end for rawMessages
+
+    // Simpan checkpoint per channel setelah semua pesan selesai
+    if (lastSuccessfulId > checkpoint.getLastMessageId(channel.username)) {
+      try {
+        await checkpoint.commit(channel.username, lastSuccessfulId);
+        chLog.info("orchestrator", `Checkpoint disimpan: ${lastSuccessfulId}`);
+      } catch (err) {
+        chLog.error("orchestrator", "Gagal simpan checkpoint.", err);
+        // Data tetap ditulis ke CSV — hanya checkpoint yang gagal
+      }
+    }
+  } // end for activeChannels
+
+  // ── Disconnect Telegram ──────────────────────────────────────────────────
+  await collector.disconnect();
+
+  // ── Tulis CSV ────────────────────────────────────────────────────────────
+  if (acceptedRows.length > 0) {
+    const date      = startTime.toISOString().slice(0, 10).replace(/-/g, "");
+    const outputPath = `${config.storage.csvOutputDir}/jobs-${date}.csv`;
+
+    try {
+      await writeJobPostingsCsv(acceptedRows, outputPath);
+      log.info("orchestrator", `CSV ditulis: ${outputPath}`, {
+        rowCount: acceptedRows.length,
+      });
+    } catch (err) {
+      log.error("orchestrator", "Gagal tulis CSV.", err);
+    }
+  } else {
+    log.info("orchestrator", "Tidak ada data accepted — CSV tidak dibuat.");
+  }
+
+  // ── Summary ──────────────────────────────────────────────────────────────
+  const endTime  = new Date();
+  const hasError = counters.failed > 0;
+
+  const summary: ExecutionSummary = {
+    executionId:       `exec-${startTime.toISOString()}`,
+    startTime:         startTime.toISOString(),
+    endTime:           endTime.toISOString(),
+    channelsProcessed: counters.channelsProcessed,
+    messagesRetrieved: counters.messagesRetrieved,
+    messagesProcessed: counters.messagesProcessed,
+    accepted:          counters.accepted,
+    review:            counters.review,
+    rejected:          counters.rejected,
+    duplicates:        counters.duplicates,
+    failed:            counters.failed,
+    status:            hasError ? "completed_with_errors" : "completed",
+  };
+
+  log.summary(summary);
+
+  // Print ringkasan ke console agar mudah dibaca
+  console.log("\n── Ringkasan Eksekusi ──────────────────────────────");
+  console.log(`  Channel diproses : ${counters.channelsProcessed}`);
+  console.log(`  Pesan ditemukan  : ${counters.messagesRetrieved}`);
+  console.log(`  Pesan diproses   : ${counters.messagesProcessed}`);
+  console.log(`  Accepted         : ${counters.accepted}`);
+  console.log(`  Review           : ${counters.review}`);
+  console.log(`  Rejected         : ${counters.rejected}`);
+  console.log(`  Duplikat         : ${counters.duplicates}`);
+  console.log(`  Gagal            : ${counters.failed}`);
+  console.log(`  Status           : ${summary.status}`);
+  console.log(`  Durasi           : ${endTime.getTime() - startTime.getTime()}ms`);
+  console.log("────────────────────────────────────────────────────\n");
+
+  await releaseLock();
+  process.exit(hasError ? 1 : 0);
+}
+
+// ── Run ─────────────────────────────────────────────────────────────────────
+main().catch(async (err) => {
+  console.error("[orchestrator] Error tidak tertangani:", err);
+  await releaseLock();
+  process.exit(1);
+});

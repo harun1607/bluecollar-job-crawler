@@ -8,11 +8,15 @@
   },
   "scripts": {
     "crawl": "tsx src/index.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "generate-session": "tsx src/session-generator.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "telegram": "^2.26.22"
   }
 }

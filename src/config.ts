@@ -1,0 +1,176 @@
+/**
+ * Config Manager
+ * Memuat semua konfigurasi dari environment variables dan channels.json.
+ * Tidak ada credential yang ditulis di sini — semua dari .env.
+ */
+
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+export interface TelegramChannel {
+  /** Username publik channel, misal: "lokerjakarta" (tanpa @). */
+  username: string;
+  /** Nama tampilan untuk log. */
+  label: string;
+  /** Aktif atau tidak. Set false untuk nonaktifkan tanpa hapus entry. */
+  active: boolean;
+}
+
+export interface AppConfig {
+  telegram: {
+    apiId: number;
+    apiHash: string;
+    /** String sesi MTProto. Jangan di-commit. */
+    session: string;
+  };
+  channels: TelegramChannel[];
+  crawler: {
+    /** Jumlah pesan per batch per channel. */
+    batchSize: number;
+    /** Jeda antar request dalam milidetik. */
+    requestDelayMs: number;
+    /** Maksimum retry per operasi. */
+    maxRetries: number;
+    /** Base delay exponential backoff dalam milidetik. */
+    retryBaseDelayMs: number;
+  };
+  storage: {
+    /** Path direktori output CSV. */
+    csvOutputDir: string;
+    /** Path file checkpoint JSON. */
+    checkpointFile: string;
+  };
+  channelsFile: string;
+}
+
+// ---------------------------------------------------------------------------
+// Internal helpers
+// ---------------------------------------------------------------------------
+
+function requireEnv(key: string): string {
+  const value = process.env[key];
+  if (!value || value.trim() === "") {
+    throw new Error(
+      `Environment variable "${key}" wajib diisi tapi tidak ditemukan.\n` +
+      `Pastikan file .env sudah dibuat dari .env.example.`
+    );
+  }
+  return value.trim();
+}
+
+function optionalEnvInt(key: string, defaultValue: number): number {
+  const value = process.env[key];
+  if (!value || value.trim() === "") return defaultValue;
+  const parsed = parseInt(value.trim(), 10);
+  if (isNaN(parsed)) {
+    throw new Error(
+      `Environment variable "${key}" harus berupa angka integer, bukan "${value}".`
+    );
+  }
+  return parsed;
+}
+
+// ---------------------------------------------------------------------------
+// Channel loader
+// ---------------------------------------------------------------------------
+
+/**
+ * Memuat daftar channel dari file JSON eksternal.
+ * Tambah/kurangi channel cukup edit file JSON — tidak perlu ubah kode.
+ *
+ * Format channels.json:
+ * [
+ *   { "username": "lokerjakarta", "label": "Loker Jakarta", "active": true },
+ *   { "username": "lowongankerja", "label": "Lowongan Kerja", "active": false }
+ * ]
+ *
+ * - username : tanpa "@", sistem akan strip otomatis jika ada
+ * - active   : false = channel diabaikan tapi entry tetap tersimpan
+ */
+async function loadChannels(filePath: string): Promise<TelegramChannel[]> {
+  try {
+    const raw = await readFile(filePath, "utf8");
+    const parsed: unknown = JSON.parse(raw);
+
+    if (!Array.isArray(parsed)) {
+      throw new Error(
+        `channels.json harus berupa array JSON, bukan ${typeof parsed}.`
+      );
+    }
+
+    const channels: TelegramChannel[] = [];
+
+    for (const item of parsed) {
+      if (
+        typeof item !== "object" ||
+        item === null ||
+        typeof (item as Record<string, unknown>).username !== "string" ||
+        typeof (item as Record<string, unknown>).label !== "string" ||
+        typeof (item as Record<string, unknown>).active !== "boolean"
+      ) {
+        throw new Error(
+          `Setiap entry channels.json harus punya: username (string), label (string), active (boolean).\n` +
+          `Entry bermasalah: ${JSON.stringify(item)}`
+        );
+      }
+
+      const ch = item as Record<string, unknown>;
+      channels.push({
+        username: (ch.username as string).trim().replace(/^@/, ""),
+        label:    ch.label as string,
+        active:   ch.active as boolean,
+      });
+    }
+
+    return channels;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new Error(
+        `File channels tidak ditemukan: ${filePath}\n` +
+        `Buat dari contoh dengan perintah: cp channels.example.json channels.json`
+      );
+    }
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Main loader — panggil sekali di awal
+// ---------------------------------------------------------------------------
+
+export async function loadConfig(): Promise<AppConfig> {
+  const channelsFile = resolve(
+    process.env.CHANNELS_FILE ?? "channels.json"
+  );
+
+  const channels = await loadChannels(channelsFile);
+
+  const apiId = parseInt(requireEnv("TELEGRAM_API_ID"), 10);
+  if (isNaN(apiId)) {
+    throw new Error("TELEGRAM_API_ID harus berupa angka integer.");
+  }
+
+  return {
+    telegram: {
+      apiId,
+      apiHash: requireEnv("TELEGRAM_API_HASH"),
+      session:  requireEnv("TELEGRAM_SESSION"),
+    },
+    channels,
+    crawler: {
+      batchSize:        optionalEnvInt("CRAWLER_BATCH_SIZE",           100),
+      requestDelayMs:   optionalEnvInt("CRAWLER_REQUEST_DELAY_MS",    1500),
+      maxRetries:       optionalEnvInt("CRAWLER_MAX_RETRIES",            3),
+      retryBaseDelayMs: optionalEnvInt("CRAWLER_RETRY_BASE_DELAY_MS", 2000),
+    },
+    storage: {
+      csvOutputDir:   process.env.CSV_OUTPUT_DIR   ?? "data/output",
+      checkpointFile: process.env.CHECKPOINT_FILE  ?? "data/checkpoint.json",
+    },
+    channelsFile,
+  };
+}
