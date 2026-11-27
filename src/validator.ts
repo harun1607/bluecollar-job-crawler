@@ -63,10 +63,13 @@ export function validateJob(
     };
   }
 
-  // ── 2. Cek field wajib ───────────────────────────────────────────────────
-  if (!job.rawText || job.rawText.trim().length === 0) {
+ // ── 2. Cek field wajib ───────────────────────────────────────────────────
+// rawText adalah parameter terpisah (teks asli dari Telegram).
+// NormalizedJob menyimpan versi yang sudah dibersihkan sebagai normalizedText.
+// Ref: SLS Section 4.4.1 & data-dictionary.md kolom raw_text.
+  if (!rawText || rawText.trim().length === 0) {
     reasons.push("raw_text kosong.");
-  }
+}
 
   if (!job.jobTitle) {
     reasons.push("job_title tidak ditemukan.");
