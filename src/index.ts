@@ -17,6 +17,7 @@ import { writeJobPostingsCsv } from "./csv.ts";
 import { dedupeHash }          from "./job-posting.ts";
 import type { JobPosting }     from "./job-posting.ts";
 import type { ExecutionSummary } from "./logger.ts";
+import "dotenv/config"; //untuk mengambil env
 
 // ---------------------------------------------------------------------------
 // Lock — cegah dua proses jalan bersamaan

@@ -8,3 +8,4 @@ channels.json
 data/checkpoint.json
 channels.example.json
 logs/
+data/
