@@ -8,7 +8,7 @@ Data hasil crawling akan dipantau dan dikurasi lewat CMS di repo [`bluecollar-jo
 
 | Tahap | Isi | Hasil |
 |---|---|---|
-| 1. Belajar | React.js / Next.js, TypeScript / Node.js, MongoDB / PostgreSQL. Lihat [docs/learning-path.md](docs/learning-path.md). | Catatan belajar + latihan kecil, dibahas bersama mentor |
+| 1. Belajar | Vue.js / Nuxt, TypeScript / Node.js, MongoDB / PostgreSQL. Lihat [docs/learning-path.md](docs/learning-path.md). | Catatan belajar + latihan kecil, dibahas bersama mentor |
 | 2. Riset sumber | Petakan sumber lowongan: akun Instagram, channel/grup Telegram publik, job portal. Catat apa yang boleh dan tidak boleh diambil. | Daftar sumber di `docs/sumber-data.md` |
 | 3. Crawling ke CSV | Satu crawler per sumber di `src/sources/`, semua menghasilkan format yang sama. | File CSV di `data/output/` sesuai [kamus data](docs/data-dictionary.md) |
 | 4. Import ke PostgreSQL | Impor CSV ke tabel di [db/schema.sql](db/schema.sql), dengan deduplikasi lewat `dedupe_hash`. | Data siap dipakai CMS |
