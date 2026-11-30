@@ -50,5 +50,5 @@ docs/              learning path, kamus data, aturan crawling
 
 ## Desain data
 
-- ERD: [ERD Loker Blue Collar v2 (FigJam)](https://www.figma.com/board/kyaorS4lxcqSLUyVN5EsJU/ERD-Loker-Blue-Collar-v2)
+- ERD: [ERD Loker Blue Collar (FigJam)](https://www.figma.com/board/vc7BE8dqbrIgU2LdhXUpcR/ERD-Loker-Blue-Collar). ERD ini bentuk akhir data yang sudah dikurasi; tabel di `schema.sql` adalah staging hasil crawling mentah. Penjelasannya ada di [onboarding: Desain data dan ERD](https://github.com/Myrobin-Tech-Intern/onboarding/blob/main/docs/05-desain-data.md).
 - Skema yang dipakai kode: [db/schema.sql](db/schema.sql). Kalau ERD dan `schema.sql` berbeda, samakan lewat pull request dan diskusikan dulu dengan mentor.
