@@ -23,7 +23,7 @@ Arahan mentor: pelajari teknologi yang dipakai di project ini sebelum mulai craw
    - Latihan: jalankan [db/schema.sql](../db/schema.sql) di database lokal lalu impor [data/sample/jobs-sample.csv](../data/sample/jobs-sample.csv):
      ```bash
      psql "$DATABASE_URL" -f db/schema.sql
-     psql "$DATABASE_URL" -c "\copy job_postings (source,source_url,source_post_id,dedupe_hash,title,company_name,category,employment_type,location_city,location_province,salary_min,salary_max,salary_period,requirements,apply_contact,raw_text,posted_at,crawled_at) FROM 'data/sample/jobs-sample.csv' WITH (FORMAT csv, HEADER true)"
+     psql "$DATABASE_URL" -c "\copy raw_job_postings (source,source_url,source_post_id,dedupe_hash,title,company_name,category,employment_type,location_city,location_province,salary_min,salary_max,salary_period,requirements,apply_contact,raw_text,posted_at,crawled_at) FROM 'data/sample/jobs-sample.csv' WITH (FORMAT csv, HEADER true)"
      ```
    - Referensi: https://www.postgresql.org/docs/current/tutorial.html
 

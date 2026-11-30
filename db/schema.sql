@@ -5,10 +5,9 @@
 --   1. Lapis publikasi (ERD Loker Blue Collar): lowongan yang sudah dikurasi dan siap ditampilkan.
 --      companies, job_categories, locations, benefits, job_posts, job_post_requirements,
 --      job_post_benefits, job_post_apply_channels.
---   2. Lapis staging (hasil crawling mentah): crawl_runs, job_postings.
+--   2. Lapis staging (hasil crawling mentah): crawl_runs, raw_job_postings.
 --      Diisi crawler, dikurasi di CMS, lalu dipublikasikan ke job_posts.
 --
--- Hati-hati: job_postings (staging) berbeda dengan job_posts (publikasi).
 -- File ini aman dijalankan berulang kali.
 
 -- ---------------------------------------------------------------------------
@@ -146,7 +145,26 @@ CREATE TABLE IF NOT EXISTS crawl_runs (
     error_message   TEXT
 );
 
-CREATE TABLE IF NOT EXISTS job_postings (
+-- Untuk database dari versi skema sebelumnya: tabel staging dulu bernama job_postings.
+-- Ganti nama tabel, sequence, constraint, dan index-nya tanpa menyentuh datanya.
+DO $$
+DECLARE r record;
+BEGIN
+    IF to_regclass('job_postings') IS NOT NULL AND to_regclass('raw_job_postings') IS NULL THEN
+        ALTER TABLE job_postings RENAME TO raw_job_postings;
+        ALTER SEQUENCE IF EXISTS job_postings_id_seq RENAME TO raw_job_postings_id_seq;
+        FOR r IN SELECT conname FROM pg_constraint
+                 WHERE conrelid = 'raw_job_postings'::regclass AND conname LIKE 'job\_postings\_%' LOOP
+            EXECUTE format('ALTER TABLE raw_job_postings RENAME CONSTRAINT %I TO %I', r.conname, 'raw_' || r.conname);
+        END LOOP;
+        FOR r IN SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+                 WHERE i.indrelid = 'raw_job_postings'::regclass AND c.relname LIKE 'job\_postings\_%' LOOP
+            EXECUTE format('ALTER INDEX %I RENAME TO %I', r.relname, 'raw_' || r.relname);
+        END LOOP;
+    END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS raw_job_postings (
     id                BIGSERIAL PRIMARY KEY,
     crawl_run_id      BIGINT      REFERENCES crawl_runs (id),
     source            TEXT        NOT NULL,
@@ -179,11 +197,11 @@ CREATE TABLE IF NOT EXISTS job_postings (
 );
 
 -- Untuk database yang dibuat dari versi skema sebelumnya (belum punya job_post_id).
-ALTER TABLE job_postings ADD COLUMN IF NOT EXISTS job_post_id BIGINT REFERENCES job_posts (id);
+ALTER TABLE raw_job_postings ADD COLUMN IF NOT EXISTS job_post_id BIGINT REFERENCES job_posts (id);
 
-CREATE INDEX IF NOT EXISTS job_postings_source_crawled_idx ON job_postings (source, crawled_at DESC);
-CREATE INDEX IF NOT EXISTS job_postings_category_idx       ON job_postings (category);
-CREATE INDEX IF NOT EXISTS job_postings_city_idx           ON job_postings (location_city);
-CREATE INDEX IF NOT EXISTS job_postings_review_status_idx  ON job_postings (review_status);
-CREATE INDEX IF NOT EXISTS job_postings_job_post_idx       ON job_postings (job_post_id);
-CREATE INDEX IF NOT EXISTS crawl_runs_source_started_idx   ON crawl_runs (source, started_at DESC);
+CREATE INDEX IF NOT EXISTS raw_job_postings_source_crawled_idx ON raw_job_postings (source, crawled_at DESC);
+CREATE INDEX IF NOT EXISTS raw_job_postings_category_idx       ON raw_job_postings (category);
+CREATE INDEX IF NOT EXISTS raw_job_postings_city_idx           ON raw_job_postings (location_city);
+CREATE INDEX IF NOT EXISTS raw_job_postings_review_status_idx  ON raw_job_postings (review_status);
+CREATE INDEX IF NOT EXISTS raw_job_postings_job_post_idx       ON raw_job_postings (job_post_id);
+CREATE INDEX IF NOT EXISTS crawl_runs_source_started_idx       ON crawl_runs (source, started_at DESC);

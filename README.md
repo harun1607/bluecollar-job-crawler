@@ -11,7 +11,7 @@ Data hasil crawling akan dipantau dan dikurasi lewat CMS di repo [`bluecollar-jo
 | 1. Belajar | Vue.js / Nuxt, TypeScript / Node.js, MongoDB / PostgreSQL. Lihat [docs/learning-path.md](docs/learning-path.md). | Catatan belajar + latihan kecil, dibahas bersama mentor |
 | 2. Riset sumber | Petakan sumber lowongan: akun Instagram, channel/grup Telegram publik, job portal. Catat apa yang boleh dan tidak boleh diambil. | Daftar sumber di `docs/sumber-data.md` |
 | 3. Crawling ke CSV | Satu crawler per sumber di `src/sources/`, semua menghasilkan format yang sama. | File CSV di `data/output/` sesuai [kamus data](docs/data-dictionary.md) |
-| 4. Import ke PostgreSQL | Impor CSV ke tabel staging `job_postings` di [db/schema.sql](db/schema.sql), dengan deduplikasi lewat `dedupe_hash`. | Data siap dikurasi di CMS, lalu dipublikasikan ke `job_posts` |
+| 4. Import ke PostgreSQL | Impor CSV ke tabel staging `raw_job_postings` di [db/schema.sql](db/schema.sql), dengan deduplikasi lewat `dedupe_hash`. | Data siap dikurasi di CMS, lalu dipublikasikan ke `job_posts` |
 
 Sebelum menulis crawler pertama, baca dulu [docs/aturan-crawling.md](docs/aturan-crawling.md).
 
@@ -55,10 +55,9 @@ docs/              learning path, kamus data, aturan crawling
 | Lapis | Tabel | Diisi oleh |
 |---|---|---|
 | Publikasi | `companies`, `job_categories`, `locations`, `benefits`, `job_posts`, `job_post_requirements`, `job_post_benefits`, `job_post_apply_channels` | Kurator di CMS |
-| Staging | `crawl_runs`, `job_postings` | Crawler |
+| Staging | `crawl_runs`, `raw_job_postings` | Crawler |
 
 - Lapis publikasi mengikuti [ERD Loker Blue Collar (FigJam)](https://www.figma.com/board/vc7BE8dqbrIgU2LdhXUpcR/ERD-Loker-Blue-Collar).
-- Hati-hati dengan namanya: `job_postings` adalah staging, `job_posts` adalah lowongan terbit.
 - Cara memindahkan data dari staging ke publikasi ada di [docs/data-dictionary.md](docs/data-dictionary.md#dari-staging-ke-publikasi).
 - `schema.sql` aman dijalankan ulang di database yang sudah ada.
 - Kalau ERD berubah, ubah `schema.sql` dan kamus data di pull request yang sama, dan diskusikan dulu dengan mentor.

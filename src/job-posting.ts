@@ -9,7 +9,7 @@ export type Category =
 export type EmploymentType = "full_time" | "part_time" | "contract" | "daily" | "freelance";
 export type SalaryPeriod = "month" | "day" | "hour";
 
-// Kontrak data: field di sini = kolom CSV = kolom tabel job_postings (lihat docs/data-dictionary.md).
+// Kontrak data: field di sini = kolom CSV = kolom tabel raw_job_postings (lihat docs/data-dictionary.md).
 export interface JobPosting {
   source: Source;
   source_url: string;
