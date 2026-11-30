@@ -35,7 +35,7 @@ src/
   csv.ts           penulis CSV
   index.ts         menjalankan semua crawler, menulis satu CSV per hari
   sources/         satu file per sumber (instagram.ts, telegram.ts, ...)
-db/schema.sql      tabel PostgreSQL: job_postings dan crawl_runs
+db/schema.sql      tabel PostgreSQL: job_postings dan crawl_runs (ERD: lihat bagian Desain data)
 data/sample/       contoh CSV (data fiktif)
 data/output/       hasil crawling, tidak di-commit
 docs/              learning path, kamus data, aturan crawling
@@ -47,3 +47,8 @@ docs/              learning path, kamus data, aturan crawling
 - Minta review mentor sebelum merge.
 - **Jangan commit** hasil crawling, file `.env`, token, atau cookie. Folder `data/output/` sudah di-ignore.
 - Kalau format kolom berubah, ubah `src/job-posting.ts`, `docs/data-dictionary.md`, dan `db/schema.sql` di PR yang sama.
+
+## Desain data
+
+- ERD: [ERD Loker Blue Collar v2 (FigJam)](https://www.figma.com/board/kyaorS4lxcqSLUyVN5EsJU/ERD-Loker-Blue-Collar-v2)
+- Skema yang dipakai kode: [db/schema.sql](db/schema.sql). Kalau ERD dan `schema.sql` berbeda, samakan lewat pull request dan diskusikan dulu dengan mentor.
