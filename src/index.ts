@@ -22,7 +22,7 @@ import { MediaDownloader }   from "./media/media-downloader.ts";
 import { validateMediaFile } from "./media/media-validator.ts";
 import { runOcr, skipOcr }  from "./ocr/ocr-service.ts";
 import { combineTexts }      from "./media/text-combiner.ts";
-import type { Api }          from "telegram";
+import { TelegramClient } from "telegram";
 
 // ---------------------------------------------------------------------------
 // Lock — cegah dua proses jalan bersamaan
@@ -173,13 +173,13 @@ async function main(): Promise<void> {
     let lastSuccessfulId = checkpoint.getLastMessageId(channel.username);
 
     for (const raw of rawMessages) {
-      // BARU — ambil teks Telegram dulu
-      const telegramText = raw.fullText ?? raw.text ?? raw.caption ?? null;
+      const msgLog = chLog.forMessage(raw.messageId);
           
       // Coba OCR jika ada media gambar
       let ocrText: string | null = null;
           
       if (raw.mediaType === "photo" || raw.mediaType === "document") {
+        const msgLog = chLog.forMessage(raw.messageId);
         try {
           const downloadResult = await mediaDownloader.downloadPhoto(
             raw.messageId,
@@ -378,7 +378,7 @@ async function main(): Promise<void> {
 
   await releaseLock();
   process.exit(hasError ? 1 : 0);
-}
+};
 
 // ── Run ─────────────────────────────────────────────────────────────────────
 main().catch(async (err) => {
