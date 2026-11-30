@@ -173,110 +173,111 @@ async function main(): Promise<void> {
     let lastSuccessfulId = checkpoint.getLastMessageId(channel.username);
 
     for (const raw of rawMessages) {
-          
-      // Coba OCR jika ada media gambar
-      let ocrText: string | null = null;
-          
-      if (raw.mediaType === "photo" || raw.mediaType === "document") {
-        const msgLog = chLog.forMessage(raw.messageId);
-        try {
-          // ── Ambil teks Telegram ───────────────────────────────────────────
-          const telegramText = raw.fullText ?? raw.text ?? raw.caption ?? null;
-          const downloadResult = await mediaDownloader.downloadPhoto(
-            raw.messageId,
-            raw.channelUsername
-          );
-        
-          if (downloadResult) {
-            const validation = await validateMediaFile(
-              downloadResult.filePath,
-              downloadResult.mediaInfo.mimeType
+      const msgLog = chLog.forMessage(raw.messageId);
+
+      try {
+        // ── Ambil teks Telegram ───────────────────────────────────────────
+        const telegramText = raw.fullText ?? raw.text ?? raw.caption ?? null;
+
+        // ── OCR jika ada media gambar ─────────────────────────────────────
+        let ocrText: string | null = null;
+
+        if (raw.mediaType === "photo" || raw.mediaType === "document") {
+          try {
+            const downloadResult = await mediaDownloader.downloadPhoto(
+              raw.messageId,
+              raw.channelUsername
             );
-          
-            if (validation.valid) {
-              const ocrResult = await runOcr(
+
+            if (downloadResult) {
+              const mediaValidation = await validateMediaFile(
                 downloadResult.filePath,
-                downloadResult.mediaInfo
+                downloadResult.mediaInfo.mimeType
               );
-              ocrText = ocrResult.ocrText;
-            } else {
-              skipOcr(downloadResult.mediaInfo, validation.reason ?? "invalid");
+
+              if (mediaValidation.valid) {
+                const ocrResult = await runOcr(
+                  downloadResult.filePath,
+                  downloadResult.mediaInfo
+                );
+                ocrText = ocrResult.ocrText;
+              } else {
+                skipOcr(downloadResult.mediaInfo, mediaValidation.reason ?? "invalid");
+              }
             }
+          } catch (ocrErr) {
+            msgLog.warn("orchestrator", "OCR gagal, lanjut dengan teks Telegram.", ocrErr);
           }
-        } catch (err) {
-          msgLog.warn("orchestrator", "OCR gagal, lanjut dengan teks Telegram.", err);
         }
-      }
-      
-      // Gabungkan teks Telegram + OCR
-      const combined = combineTexts(telegramText, ocrText);
-      
-      if (!combined) {
-        msgLog.debug("orchestrator", "Pesan tanpa teks, dilewati.");
-        lastSuccessfulId = raw.messageId;
-        continue;
-      }
-      
-      const text = combined.text; // ← nama variabel tetap "text" agar kode bawahnya tidak perlu berubah
-              // ── Extract ──────────────────────────────────────────────────────
-              const extracted = extractJobInfo(text);
-      
-              // ── Normalize ────────────────────────────────────────────────────
-              const normalized = normalizeJob(extracted, text);
-      
-              // ── Validate ─────────────────────────────────────────────────────
-              const validation = validateJob(normalized, text);
-      
-              counters.messagesProcessed++;
-      
-              msgLog.debug("orchestrator", `Status: ${statusLabel(validation.status)}`, {
-                jobTitle:  normalized.jobTitle,
-                category:  normalized.category,
-                reasons:   validation.reasons,
-              });
-            
-              // ── Deduplikasi ───────────────────────────────────────────────────
-              if (validation.status === "accepted") {
-                if (!normalized.jobTitle || !normalized.category) {
-                  // Seharusnya tidak terjadi jika validator benar, tapi jaga-jaga
-                  validation.status = "review" as typeof validation.status;
-                } else {
-                  const hash = dedupeHash({
-                    source:        "telegram",
-                    title:         normalized.jobTitle,
-                    company_name:  normalized.companyName ?? undefined,
-                    location_city: normalized.locationCity ?? undefined,
-                  });
-                
-                  if (seenHashes.has(hash)) {
-                    msgLog.debug("orchestrator", "Duplikat dalam run ini, dilewati.");
-                    counters.duplicates++;
-                    lastSuccessfulId = raw.messageId;
-                    continue;
-                  }
+
+        // ── Gabungkan teks Telegram + OCR ─────────────────────────────────
+        const combined = combineTexts(telegramText, ocrText);
+
+        if (!combined) {
+          msgLog.debug("orchestrator", "Pesan tanpa teks, dilewati.");
+          lastSuccessfulId = raw.messageId;
+          continue;
+        }
+
+        const text = combined.text;
+
+        // ── Extract ───────────────────────────────────────────────────────
+        const extracted = extractJobInfo(text);
+
+        // ── Normalize ─────────────────────────────────────────────────────
+        const normalized = normalizeJob(extracted, text);
+
+        // ── Validate ──────────────────────────────────────────────────────
+        const validation = validateJob(normalized, text);
+
+        counters.messagesProcessed++;
+
+        msgLog.debug("orchestrator", `Status: ${statusLabel(validation.status)}`, {
+          jobTitle: normalized.jobTitle,
+          category: normalized.category,
+          reasons:  validation.reasons,
+        });
+
+        // ── Deduplikasi ───────────────────────────────────────────────────
+        if (validation.status === "accepted") {
+          if (!normalized.jobTitle || !normalized.category) {
+            validation.status = "review" as typeof validation.status;
+          } else {
+            const hash = dedupeHash({
+              source:        "telegram",
+              title:         normalized.jobTitle,
+              company_name:  normalized.companyName ?? undefined,
+              location_city: normalized.locationCity ?? undefined,
+            });
+
+            if (seenHashes.has(hash)) {
+              msgLog.debug("orchestrator", "Duplikat dalam run ini, dilewati.");
+              counters.duplicates++;
+              lastSuccessfulId = raw.messageId;
+              continue;
+            }
 
             seenHashes.add(hash);
 
-            // ── Buat JobPosting ───────────────────────────────────────────
             const posting: JobPosting = {
-              source:           "telegram",
-              source_url:       raw.sourceUrl,
-              source_post_id:   String(raw.messageId),
-              dedupe_hash:      hash,
-              title:            normalized.jobTitle,
-              company_name:     normalized.companyName ?? undefined,
-              category:         normalized.category,
-              employment_type:  normalized.employmentType ?? undefined,
-              location_city:    normalized.locationCity ?? undefined,
+              source:            "telegram",
+              source_url:        raw.sourceUrl,
+              source_post_id:    String(raw.messageId),
+              dedupe_hash:       hash,
+              title:             normalized.jobTitle,
+              company_name:      normalized.companyName ?? undefined,
+              category:          normalized.category,
+              employment_type:   normalized.employmentType ?? undefined,
+              location_city:     normalized.locationCity ?? undefined,
               location_province: normalized.locationProvince ?? undefined,
-              salary_min:       normalized.salaryMin ?? undefined,
-              salary_max:       normalized.salaryMax ?? undefined,
-              salary_period:    normalized.salaryPeriod ?? undefined,
-              requirements:     normalized.requirements ?? undefined,
-              apply_contact:    normalized.applyContact ?? undefined,
-              raw_text:         normalized.normalizedText,
-              posted_at:        raw.messageDate.toISOString(),
-              crawled_at:       new Date().toISOString(),
+              salary_min:        normalized.salaryMin ?? undefined,
+              salary_max:        normalized.salaryMax ?? undefined,
+              salary_period:     normalized.salaryPeriod ?? undefined,
+              requirements:      normalized.requirements ?? undefined,
+              apply_contact:     normalized.applyContact ?? undefined,
+              raw_text:          normalized.normalizedText,
+              posted_at:         raw.messageDate.toISOString(),
+              crawled_at:        new Date().toISOString(),
             };
 
             acceptedRows.push(posting);
@@ -296,7 +297,6 @@ async function main(): Promise<void> {
           counters.rejected++;
         }
 
-        // Checkpoint maju hanya setelah pesan ini selesai ditangani
         lastSuccessfulId = raw.messageId;
 
       } catch (err) {
@@ -306,7 +306,6 @@ async function main(): Promise<void> {
           "Gagal memproses pesan. Checkpoint tidak maju.",
           err
         );
-        // JANGAN update lastSuccessfulId — pesan ini harus diulang
       }
     } // end for rawMessages
 
