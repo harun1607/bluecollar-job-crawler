@@ -186,7 +186,8 @@ async function main(): Promise<void> {
           try {
             const downloadResult = await mediaDownloader.downloadPhoto(
               raw.messageId,
-              raw.channelUsername
+              raw.channelUsername,
+              raw.mediaType ?? "photo"
             );
 
             if (downloadResult) {
@@ -206,7 +207,9 @@ async function main(): Promise<void> {
               }
             }
           } catch (ocrErr) {
-            msgLog.warn("orchestrator", "OCR gagal, lanjut dengan teks Telegram.", ocrErr);
+              msgLog.warn("orchestrator", "OCR gagal, lanjut dengan teks Telegram.", {
+              error: ocrErr instanceof Error ? ocrErr.message : String(ocrErr),
+            });
           }
         }
 

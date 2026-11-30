@@ -11,80 +11,57 @@ import type { Api } from "telegram";
 import { isSupportedMimeType } from "./media-validator.ts";
 import type { MediaInfo } from "../ocr/ocr-types.ts";
 
-// ---------------------------------------------------------------------------
-// Konfigurasi
-// ---------------------------------------------------------------------------
-
-/** Direktori penyimpanan gambar lokal */
-const MEDIA_DIR =
-  process.env.OCR_MEDIA_DIR ?? "data/media";
-
-// ---------------------------------------------------------------------------
-// MediaDownloader
-// ---------------------------------------------------------------------------
+const MEDIA_DIR = process.env.OCR_MEDIA_DIR ?? "data/media";
 
 export class MediaDownloader {
   constructor(private readonly client: TelegramClient) {}
 
   /**
    * Unduh gambar dari pesan Telegram ke disk lokal.
-   *
-   * KENAPA: OCR membutuhkan file fisik di disk — tidak bisa proses
-   * langsung dari stream Telegram. Menyimpan lokal juga memungkinkan
-   * audit dan retry tanpa re-download.
-   *
-   * KAPAN: Panggil setelah detectMedia() mengembalikan media yang valid,
-   * sebelum memanggil ocr-service.
-   *
-   * @returns Path file yang disimpan, atau null jika gagal/tidak didukung
+   * Fetch ulang Api.Message dari Telegram pakai messageId,
+   * sehingga index.ts tidak perlu menyimpan objek Api.Message.
    */
   async downloadPhoto(
-    msg: Api.Message,
     messageId: number,
     channelUsername: string
   ): Promise<{ filePath: string; mediaInfo: MediaInfo } | null> {
 
-    if (!msg.media) return null;
+    // Fetch ulang pesan asli dari Telegram
+    const messages = await this.client.getMessages(`@${channelUsername}`, {
+      ids: [messageId],
+    });
 
-    // Hanya proses foto dan dokumen gambar
+    const msg = messages[0] as Api.Message | undefined;
+    if (!msg?.media) return null;
+
     const className = (msg.media as { className?: string }).className ?? "";
     if (className !== "MessageMediaPhoto" && className !== "MessageMediaDocument") {
       return null;
     }
 
-    // Deteksi mime type
     const mimeType = this.detectMimeType(msg);
-    if (!mimeType || !isSupportedMimeType(mimeType)) {
-      return null;
-    }
+    if (!mimeType || !isSupportedMimeType(mimeType)) return null;
 
-    // Buat direktori jika belum ada
     const channelDir = path.join(MEDIA_DIR, channelUsername);
     await mkdir(channelDir, { recursive: true });
 
-    // Nama file unik
     const ext      = mimeTypeToExt(mimeType);
     const fileName = `msg-${messageId}-${Date.now()}${ext}`;
     const filePath = path.join(channelDir, fileName);
 
-    // Download via GramJS
     const buffer = await this.client.downloadMedia(msg.media, {
       outputFile: filePath,
     });
 
-    // GramJS kadang return Buffer, kadang tulis langsung ke file
     if (Buffer.isBuffer(buffer) && buffer.length > 0) {
       await writeFile(filePath, buffer);
     }
 
-    // Ambil metadata ukuran
-    const mediaId = this.extractMediaId(msg);
-
     const mediaInfo: MediaInfo = {
-      mediaId,
+      mediaId:   this.extractMediaId(msg),
       messageId,
       mimeType,
-      fileSize:  0, // akan diisi validator saat stat file
+      fileSize:  0,
       width:     this.extractWidth(msg),
       height:    this.extractHeight(msg),
     };
@@ -92,21 +69,12 @@ export class MediaDownloader {
     return { filePath, mediaInfo };
   }
 
-  // ---------------------------------------------------------------------------
-  // Helpers deteksi metadata
-  // ---------------------------------------------------------------------------
-
   private detectMimeType(msg: Api.Message): string | null {
     const media = msg.media as Record<string, unknown> | undefined;
     if (!media) return null;
-
-    // Foto Telegram selalu JPEG
     if (media["className"] === "MessageMediaPhoto") return "image/jpeg";
-
-    // Dokumen: ambil dari mimeType field
     const doc = media["document"] as Record<string, unknown> | undefined;
     if (doc?.["mimeType"]) return String(doc["mimeType"]);
-
     return null;
   }
 
@@ -131,10 +99,6 @@ export class MediaDownloader {
     return sizes ? Number(sizes.at(-1)?.["h"]) : undefined;
   }
 }
-
-// ---------------------------------------------------------------------------
-// Helper
-// ---------------------------------------------------------------------------
 
 function mimeTypeToExt(mimeType: string): string {
   const map: Record<string, string> = {
