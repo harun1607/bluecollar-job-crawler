@@ -186,8 +186,7 @@ async function main(): Promise<void> {
           try {
             const downloadResult = await mediaDownloader.downloadPhoto(
               raw.messageId,
-              raw.channelUsername,
-              raw.mediaType ?? "photo"
+              raw.channelUsername
             );
 
             if (downloadResult) {
