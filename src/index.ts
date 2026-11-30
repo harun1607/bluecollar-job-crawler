@@ -173,7 +173,6 @@ async function main(): Promise<void> {
     let lastSuccessfulId = checkpoint.getLastMessageId(channel.username);
 
     for (const raw of rawMessages) {
-      const msgLog = chLog.forMessage(raw.messageId);
           
       // Coba OCR jika ada media gambar
       let ocrText: string | null = null;
@@ -181,6 +180,8 @@ async function main(): Promise<void> {
       if (raw.mediaType === "photo" || raw.mediaType === "document") {
         const msgLog = chLog.forMessage(raw.messageId);
         try {
+          // ── Ambil teks Telegram ───────────────────────────────────────────
+          const telegramText = raw.fullText ?? raw.text ?? raw.caption ?? null;
           const downloadResult = await mediaDownloader.downloadPhoto(
             raw.messageId,
             raw.channelUsername
@@ -378,7 +379,7 @@ async function main(): Promise<void> {
 
   await releaseLock();
   process.exit(hasError ? 1 : 0);
-};
+}
 
 // ── Run ─────────────────────────────────────────────────────────────────────
 main().catch(async (err) => {
