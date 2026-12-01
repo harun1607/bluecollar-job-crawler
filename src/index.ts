@@ -33,6 +33,9 @@ import { open, unlink } from "node:fs/promises";
 import { resolve }      from "node:path";
 
 const LOCK_FILE = resolve("data/.crawler.lock");
+/** Simpan checkpoint setiap N pesan berhasil diproses. */
+const CHECKPOINT_SAVE_INTERVAL =
+  parseInt(process.env.CHECKPOINT_SAVE_INTERVAL ?? "10", 10);
 
 async function acquireLock(): Promise<boolean> {
   try {
@@ -73,7 +76,13 @@ async function main(): Promise<void> {
   const cleanup = async () => {
     await releaseLock();
   };
-  process.on("exit",    () => { releaseLock(); });
+    // "exit" harus synchronous — gunakan fs.unlinkSync
+  process.on("exit", () => {
+    try {
+      const { unlinkSync } = require("node:fs");
+      unlinkSync(LOCK_FILE);
+    } catch { /* sudah tidak ada, tidak masalah */ }
+  });
   process.on("SIGINT",  async () => { await cleanup(); process.exit(0); });
   process.on("SIGTERM", async () => { await cleanup(); process.exit(0); });
 
@@ -183,6 +192,7 @@ async function main(): Promise<void> {
 
     // Proses pesan satu per satu — urut dari terlama ke terbaru
     let lastSuccessfulId = checkpoint.getLastMessageId(channel.username);
+    let processedSinceSave = 0;
 
     for (const raw of rawMessages) {
       const msgLog = chLog.forMessage(raw.messageId);
@@ -320,6 +330,24 @@ async function main(): Promise<void> {
           "Gagal memproses pesan. Checkpoint tidak maju.",
           err
         );
+        // Tetap majukan — pesan yang error tidak perlu diulang
+        lastSuccessfulId   = raw.messageId;
+        processedSinceSave++;
+      }
+
+       // ── Simpan checkpoint berkala ───────────────────────────────────────
+      if (
+        processedSinceSave >= CHECKPOINT_SAVE_INTERVAL &&
+        lastSuccessfulId > checkpoint.getLastMessageId(channel.username)
+      ) {
+        try {
+          await checkpoint.commit(channel.username, lastSuccessfulId);
+          processedSinceSave = 0;
+          msgLog.debug("orchestrator", `Checkpoint berkala disimpan: ${lastSuccessfulId}`);
+        } catch (cpErr) {
+          msgLog.warn("orchestrator", "Gagal simpan checkpoint berkala.", cpErr);
+          // Lanjut — checkpoint akhir channel tetap akan dicoba
+        }
       }
     } // end for rawMessages
 
