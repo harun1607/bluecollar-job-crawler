@@ -162,7 +162,7 @@ export async function loadConfig(): Promise<AppConfig> {
     },
     channels,
     crawler: {
-      batchSize:        optionalEnvInt("CRAWLER_BATCH_SIZE",           100),
+      batchSize:        optionalEnvInt("CRAWLER_BATCH_SIZE",           5),
       requestDelayMs:   optionalEnvInt("CRAWLER_REQUEST_DELAY_MS",    1500),
       maxRetries:       optionalEnvInt("CRAWLER_MAX_RETRIES",            3),
       retryBaseDelayMs: optionalEnvInt("CRAWLER_RETRY_BASE_DELAY_MS", 2000),
