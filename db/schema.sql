@@ -36,7 +36,10 @@ CREATE TABLE IF NOT EXISTS locations (
     province TEXT NOT NULL,
     city     TEXT NOT NULL,
     -- Kawasan, kecamatan, atau gedung.
-    area     TEXT
+    area     TEXT,
+    -- Satu lokasi hanya dicatat sekali. NULLS NOT DISTINCT (PostgreSQL 15+) membuat
+    -- dua baris tanpa area tetap dianggap sama.
+    CONSTRAINT locations_province_city_area_key UNIQUE NULLS NOT DISTINCT (province, city, area)
 );
 
 CREATE TABLE IF NOT EXISTS benefits (
@@ -74,7 +77,11 @@ CREATE TABLE IF NOT EXISTS job_posts (
     published_at           TIMESTAMPTZ,
     expires_at             TIMESTAMPTZ,
     -- Soft delete.
-    deleted_at             TIMESTAMPTZ
+    deleted_at             TIMESTAMPTZ,
+    created_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT job_posts_salary_range_check CHECK (salary_min <= salary_max),
+    CONSTRAINT job_posts_age_range_check    CHECK (min_age <= max_age)
 );
 
 CREATE TABLE IF NOT EXISTS job_post_requirements (
@@ -106,6 +113,25 @@ CREATE TABLE IF NOT EXISTS job_post_apply_channels (
     sort_order    INTEGER NOT NULL DEFAULT 0
 );
 
+-- Untuk database dari versi skema sebelumnya: tambahkan kolom dan aturan yang baru.
+-- Baris lama mendapat created_at/updated_at = waktu skrip ini dijalankan.
+-- Kalau sudah ada lokasi ganda atau rentang terbalik, perbaiki datanya dulu; skrip akan berhenti dengan error.
+ALTER TABLE job_posts ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE job_posts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'locations_province_city_area_key') THEN
+        ALTER TABLE locations ADD CONSTRAINT locations_province_city_area_key
+            UNIQUE NULLS NOT DISTINCT (province, city, area);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'job_posts_salary_range_check') THEN
+        ALTER TABLE job_posts ADD CONSTRAINT job_posts_salary_range_check CHECK (salary_min <= salary_max);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'job_posts_age_range_check') THEN
+        ALTER TABLE job_posts ADD CONSTRAINT job_posts_age_range_check CHECK (min_age <= max_age);
+    END IF;
+END $$;
+
 CREATE INDEX IF NOT EXISTS job_posts_company_idx            ON job_posts (company_id);
 CREATE INDEX IF NOT EXISTS job_posts_category_idx           ON job_posts (category_id);
 CREATE INDEX IF NOT EXISTS job_posts_location_idx           ON job_posts (location_id);
@@ -113,7 +139,7 @@ CREATE INDEX IF NOT EXISTS job_posts_status_published_idx   ON job_posts (status
 CREATE INDEX IF NOT EXISTS job_post_requirements_post_idx   ON job_post_requirements (job_post_id);
 CREATE INDEX IF NOT EXISTS job_post_apply_channels_post_idx ON job_post_apply_channels (job_post_id);
 
--- Kategori awal, sama dengan nilai kolom category di CSV crawler (docs/data-dictionary.md).
+-- Kategori awal, sama dengan nilai kolom raw_job_postings.category (docs/data-dictionary.md).
 INSERT INTO job_categories (name, slug) VALUES
     ('Driver', 'driver'),
     ('Kurir', 'kurir'),

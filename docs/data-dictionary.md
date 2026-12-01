@@ -1,17 +1,17 @@
 # Kamus data
 
-Satu baris CSV = satu lowongan. Urutan kolom mengikuti `CSV_COLUMNS` di [src/job-posting.ts](../src/job-posting.ts), dan nama kolomnya sama dengan kolom tabel staging `raw_job_postings` di [db/schema.sql](../db/schema.sql).
+Satu baris = satu lowongan. Kolom di bawah sama dengan kolom tabel staging `raw_job_postings` di [db/schema.sql](../db/schema.sql). Crawler menyimpannya langsung ke tabel itu. Ekspor CSV bersifat opsional dan memakai kolom yang sama, dengan urutan mengikuti `CSV_COLUMNS` di [src/job-posting.ts](../src/job-posting.ts).
 
 Data di database ada dua lapis:
 
 | Lapis | Tabel | Diisi oleh |
 |---|---|---|
-| Staging | `crawl_runs`, `raw_job_postings` | Crawler (lewat CSV ini) |
+| Staging | `crawl_runs`, `raw_job_postings` | Crawler |
 | Publikasi (ERD) | `companies`, `job_categories`, `locations`, `benefits`, `job_posts`, `job_post_requirements`, `job_post_benefits`, `job_post_apply_channels` | Kurator di CMS |
 
 Cara memindahkan data dari staging ke publikasi ada di bagian [Dari staging ke publikasi](#dari-staging-ke-publikasi).
 
-Format CSV: UTF-8, pemisah koma, baris pertama header, nilai kosong dibiarkan kosong.
+Kalau diekspor ke CSV: UTF-8, pemisah koma, baris pertama header, nilai kosong dibiarkan kosong.
 
 | Kolom | Wajib | Contoh | Keterangan |
 |---|---|---|---|
@@ -58,11 +58,11 @@ Kurator memeriksa postingan di `raw_job_postings` lewat CMS. Kalau postingannya 
 |---|---|---|
 | `company_name` | `companies` → `job_posts.company_id` | Cari perusahaan lewat `slug`. Kalau belum ada, buat baru. |
 | `category` | `job_categories` → `job_posts.category_id` | Nilai `category` sama dengan `job_categories.slug` (sudah diisi oleh `schema.sql`). |
-| `location_city`, `location_province` | `locations` → `job_posts.location_id` | Cari lokasi yang sama. Kalau belum ada, buat baru. `area` diisi dari teks postingan kalau disebut. |
+| `location_city`, `location_province` | `locations` → `job_posts.location_id` | Cari lokasi yang sama. Kalau belum ada, buat baru. Gabungan `province`, `city`, `area` harus unik. `area` diisi dari teks postingan kalau disebut. |
 | `title` | `job_posts.title`, `job_posts.slug` | `slug` dibuat dari judul dan kota, misalnya `driver-pengiriman-jakarta-timur`. Harus unik. |
 | `raw_text` | `job_posts.description` | Ditulis ulang oleh kurator sebagai uraian tugas, bukan disalin mentah. |
 | `employment_type` | `job_posts.employment_type` | `full_time` → `tetap`, `contract` → `kontrak`, `daily` → `harian`, `freelance` → `mitra`. Untuk `part_time` tidak ada padanannya, jadi kurator memilih sendiri; `magang` juga dipilih kurator. |
-| `salary_min`, `salary_max`, `salary_period` | `job_posts.salary_type`, `salary_min`, `salary_max`, `salary_note` | `rentang` kalau min ≠ max, `tetap` kalau sama, `umk` / `nego` / `pokok_plus_insentif` kalau teksnya menyebut begitu. Gaji per hari atau per jam ditulis di `salary_note`. |
+| `salary_min`, `salary_max`, `salary_period` | `job_posts.salary_type`, `salary_min`, `salary_max`, `salary_note` | `salary_min` tidak boleh lebih besar dari `salary_max` (begitu juga `min_age` dan `max_age`). `rentang` kalau min ≠ max, `tetap` kalau sama, `umk` / `nego` / `pokok_plus_insentif` kalau teksnya menyebut begitu. Gaji per hari atau per jam ditulis di `salary_note`. |
 | `requirements` | `job_post_requirements` | Satu baris per syarat. Pilih `type` (`umum`, `fisik`, `sim`, `sertifikat`, `aset`, `dokumen`, `keahlian`) dan tandai `is_mandatory = false` untuk syarat "diutamakan". |
 | `apply_contact` | `job_post_apply_channels` | Satu baris per cara melamar (`whatsapp`, `form`, `email`, `walk_in`, `aplikasi`). Data pribadi: jangan ditulis ke log. |
 | (dari `raw_text`) | `gender`, `min_age`, `max_age`, `min_education`, `min_height_cm`, `quota`, `contract_months`, `shift_work`, `fresh_graduate_welcome`, `is_free_of_charge`, `job_post_benefits` | Diisi kurator kalau disebut di postingan. |
