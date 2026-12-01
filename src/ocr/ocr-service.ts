@@ -1,7 +1,6 @@
 /**
  * OCR Service
  * Menjalankan Tesseract OCR pada file gambar dan mengembalikan teks.
- * Ref: rencana_perbaikan_crawler_dan_ocr.md Section 6.3, 6.4, 6.6, 6.7
  */
 
 import Tesseract from "tesseract.js";
@@ -11,31 +10,56 @@ import type { OcrResult, MediaInfo } from "./ocr-types.ts";
 // Konfigurasi
 // ---------------------------------------------------------------------------
 
-/**
- * Bahasa OCR — ind+eng karena poster lowongan sering campur keduanya.
- * Ref: Section 6.3 catatan teknis & Section 15 poin 3.
- */
-const OCR_LANGUAGE =
-  process.env.OCR_LANGUAGE ?? "ind+eng";
+const OCR_LANGUAGE = process.env.OCR_LANGUAGE ?? "ind+eng";
+const OCR_ENGINE   = "tesseract.js";
 
-const OCR_ENGINE = "tesseract.js";
+/**
+ * Minimum confidence score (0–100) agar hasil OCR dianggap valid.
+ * Di bawah threshold ini, ocrText di-set null meski ada teks.
+ * Default 40 — cukup longgar untuk poster dengan background berwarna.
+ */
+const OCR_MIN_CONFIDENCE =
+  parseInt(process.env.OCR_MIN_CONFIDENCE ?? "40", 10);
+
+/**
+ * Minimum panjang teks (karakter) agar dianggap berguna.
+ * Mencegah hasil noise seperti "." atau "I" masuk ke extractor.
+ */
+const OCR_MIN_TEXT_LENGTH =
+  parseInt(process.env.OCR_MIN_TEXT_LENGTH ?? "20", 10);
+
+// ---------------------------------------------------------------------------
+// Post-processing teks OCR
+// ---------------------------------------------------------------------------
+
+/**
+ * Bersihkan artefak umum dari output Tesseract pada poster lowongan.
+ *
+ * KENAPA: Tesseract sering menghasilkan:
+ * - Baris kosong berlebih dari whitespace di gambar
+ * - Karakter noise dari background (|, _, ~, dll berulang)
+ * - Spasi antar karakter yang seharusnya satu kata
+ *
+ * TIDAK dihapus: angka, tanda baca umum, karakter Latin/Indonesia valid —
+ * karena nomor HP, gaji, dan nama kota penting untuk ekstraksi.
+ */
+function cleanOcrText(raw: string): string {
+  return raw
+    // Hapus karakter noise berulang (3+ kali karakter non-alfanumerik yang sama)
+    .replace(/([^\w\s])\1{2,}/g, "")
+    // Hapus baris yang hanya berisi simbol/angka pendek tanpa konteks
+    .replace(/^[\s\-_=|~*#.]{3,}$/gm, "")
+    // Kompres baris kosong berlebih
+    .replace(/\n{3,}/g, "\n\n")
+    // Kompres spasi horizontal
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
 
 // ---------------------------------------------------------------------------
 // OCR Service
 // ---------------------------------------------------------------------------
 
-/**
- * Jalankan OCR pada satu file gambar.
- *
- * KENAPA: Tesseract dipakai karena gratis, offline, dan support Bahasa
- * Indonesia — sesuai constraint Section 6.3 (tidak pakai API berbayar).
- *
- * KAPAN: Panggil setelah file gambar lolos validateMediaFile().
- * JANGAN panggil langsung dari telegram.ts — selalu lewat index.ts.
- *
- * Kegagalan OCR TIDAK menghentikan proses — return OcrResult dengan
- * status "failed" agar pipeline tetap lanjut (Section 6.7).
- */
 export async function runOcr(
   filePath:  string,
   mediaInfo: MediaInfo
@@ -44,12 +68,38 @@ export async function runOcr(
 
   try {
     const result = await Tesseract.recognize(filePath, OCR_LANGUAGE, {
-      // Nonaktifkan log internal Tesseract agar tidak campur log kita
       logger: () => {},
     });
 
-    const ocrText       = result.data.text?.trim() ?? null;
+    const rawText       = result.data.text?.trim() ?? null;
     const ocrConfidence = result.data.confidence ?? null;
+
+    // ── Filter confidence ─────────────────────────────────────────────────
+    // Jika confidence terlalu rendah, teks tidak bisa dipercaya
+    if (
+      ocrConfidence !== null &&
+      ocrConfidence < OCR_MIN_CONFIDENCE
+    ) {
+      return {
+        mediaId:        mediaInfo.mediaId,
+        messageId:      mediaInfo.messageId,
+        mediaPath:      filePath,
+        mediaMimeType:  mediaInfo.mimeType,
+        ocrStatus:      "skipped",
+        ocrText:        null,
+        ocrLanguage:    OCR_LANGUAGE,
+        ocrEngine:      OCR_ENGINE,
+        ocrConfidence,
+        ocrProcessedAt: startedAt,
+        failureReason:  `Confidence terlalu rendah: ${ocrConfidence.toFixed(1)} (min: ${OCR_MIN_CONFIDENCE})`,
+      };
+    }
+
+    // ── Bersihkan dan validasi panjang ────────────────────────────────────
+    const cleaned = rawText ? cleanOcrText(rawText) : null;
+
+    const ocrText =
+      cleaned && cleaned.length >= OCR_MIN_TEXT_LENGTH ? cleaned : null;
 
     return {
       mediaId:        mediaInfo.mediaId,
@@ -57,16 +107,18 @@ export async function runOcr(
       mediaPath:      filePath,
       mediaMimeType:  mediaInfo.mimeType,
       ocrStatus:      "success",
-      ocrText:        ocrText && ocrText.length > 0 ? ocrText : null,
+      ocrText,
       ocrLanguage:    OCR_LANGUAGE,
       ocrEngine:      OCR_ENGINE,
       ocrConfidence,
       ocrProcessedAt: startedAt,
+      // Catat alasan jika teks ada tapi terlalu pendek setelah cleaning
+      ...(rawText && !ocrText
+        ? { failureReason: `Teks terlalu pendek setelah cleaning (${cleaned?.length ?? 0} karakter, min: ${OCR_MIN_TEXT_LENGTH})` }
+        : {}),
     };
 
   } catch (err) {
-    // Kegagalan OCR dicatat tapi TIDAK melempar error ke atas
-    // Ref: Section 6.7 — kegagalan OCR tidak boleh hentikan crawling
     return {
       mediaId:        mediaInfo.mediaId,
       messageId:      mediaInfo.messageId,
@@ -83,14 +135,6 @@ export async function runOcr(
   }
 }
 
-/**
- * Skip OCR — untuk file yang tidak lolos validasi.
- *
- * KENAPA: Memastikan setiap media punya OcrResult agar bisa ditelusuri,
- * meskipun tidak diproses. Ref: Section 6.6 field ocr_status = "skipped".
- *
- * KAPAN: Panggil ketika validateMediaFile() return valid: false.
- */
 export function skipOcr(
   mediaInfo: MediaInfo,
   reason: string

@@ -1,43 +1,47 @@
 /**
  * Text Combiner
  * Menggabungkan teks pesan Telegram dengan teks hasil OCR.
- * Ref: rencana_perbaikan_crawler_dan_ocr.md Section 5.1, 9.1
  */
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
 
 export type ExtractionSource = "telegram_text" | "ocr" | "combined";
 
 export interface CombinedText {
-  /** Teks gabungan yang akan dikirim ke extractor */
   text:   string;
-  /** Asal teks untuk keterlacakan */
   source: ExtractionSource;
+}
+
+// ---------------------------------------------------------------------------
+// Helper: deteksi apakah dua teks terlalu mirip
+// ---------------------------------------------------------------------------
+
+/**
+ * Hitung similarity kasar antara dua teks menggunakan overlap kata unik.
+ * Tidak butuh library — cukup untuk deteksi duplikasi poster yang sama.
+ *
+ * KENAPA: Jika gambar berisi teks yang sama dengan caption Telegram,
+ * menggabungkan keduanya hanya menambah noise tanpa informasi baru.
+ * Threshold 0.85 = 85% kata yang sama → dianggap duplikat.
+ */
+function isSimilarContent(a: string, b: string, threshold = 0.85): boolean {
+  const wordsA = new Set(a.toLowerCase().split(/\s+/).filter((w) => w.length > 2));
+  const wordsB = new Set(b.toLowerCase().split(/\s+/).filter((w) => w.length > 2));
+
+  if (wordsA.size === 0 || wordsB.size === 0) return false;
+
+  let overlap = 0;
+  for (const w of wordsA) {
+    if (wordsB.has(w)) overlap++;
+  }
+
+  // Jaccard similarity: irisan / gabungan
+  const union = new Set([...wordsA, ...wordsB]).size;
+  return overlap / union >= threshold;
 }
 
 // ---------------------------------------------------------------------------
 // Combiner
 // ---------------------------------------------------------------------------
 
-/**
- * Gabungkan teks Telegram dan teks OCR menjadi satu teks untuk ekstraksi.
- *
- * KENAPA: Extractor hanya butuh satu string teks. Tapi sumber teks harus
- * dicatat agar hasil ekstraksi bisa ditelusuri ke pesan atau gambar.
- * Ref: Section 5.1 — "sistem menyimpan asal teks".
- *
- * KAPAN: Panggil setelah OCR selesai (atau skip), sebelum extractJobInfo().
- * Selalu gunakan fungsi ini — jangan langsung gabung string di index.ts.
- *
- * Aturan penggabungan:
- * - Teks Telegram adalah sumber utama (Section 5.1).
- * - OCR adalah sumber tambahan, bukan pengganti.
- * - Jika keduanya ada, gabung dengan separator agar extractor bisa baca.
- * - Jika hanya salah satu ada, pakai yang ada.
- * - Jika keduanya kosong, return null.
- */
 export function combineTexts(
   telegramText: string | null,
   ocrText:      string | null
@@ -56,7 +60,13 @@ export function combineTexts(
     return { text: ocrText!.trim(), source: "ocr" };
   }
 
-  // Keduanya ada — gabung dengan separator yang jelas
+  // Keduanya ada — cek apakah isinya terlalu mirip
+  // Jika ya, cukup pakai teks Telegram (lebih bersih, sudah terformat)
+  if (isSimilarContent(telegramText!.trim(), ocrText!.trim())) {
+    return { text: telegramText!.trim(), source: "telegram_text" };
+  }
+
+  // Konten berbeda — gabung dengan separator
   const combined = [
     telegramText!.trim(),
     "--- [OCR] ---",
