@@ -86,7 +86,7 @@ Info: wa.me/6281234567890
       jobTitle:       "Kasir",
       category:       "retail",
       locationCity:   "Tangerang Selatan",
-      employmentType: "part_time",
+      employmentType: null,
       hasCompany:     false,
       hasSalary:      true,
       hasContact:     true,

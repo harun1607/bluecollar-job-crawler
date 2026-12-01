@@ -164,7 +164,11 @@ const TITLE_BLACKLIST = new Set([
 function isTitleBlacklisted(title: string): boolean {
   const words = title.toLowerCase().trim().split(/\s+/);
   // Blacklist jika SEMUA kata adalah kata preamble
-  return words.every((w) => TITLE_BLACKLIST.has(w.replace(/[!?.,]/g, "")));
+  if (words.every((w) => TITLE_BLACKLIST.has(w.replace(/[!?.,]/g, "")))) return true;
+  // Blacklist jika lebih dari 5 kata DAN mengandung kata preamble di awal
+  const firstWord = words[0]?.replace(/[!?.,]/g, "") ?? "";
+  if (words.length > 5 && TITLE_BLACKLIST.has(firstWord)) return true;
+  return false;
 }
 
 function stripTitlePrefix(line: string): string {
@@ -232,7 +236,17 @@ function isTitleValid(title: string | null): boolean {
 
 function cleanTitle(raw: string): string {
   return raw
+    // Hapus prefix simbol, emoji, angka di awal
     .replace(/^[\s\-:*•#🔴🟢✅❌📢📣\d.]+/, "")
+    // Hapus prefix label "Posisi :", "Jabatan :" yang ikut terbawa
+    .replace(/^(?:posisi|jabatan|lowongan|vacancy|position)\s*[:\-]\s*/i, "")
+    // Hapus prefix "Loker ", "Butuh ", dll
+    .replace(/^(?:loker|butuh|dicari|dibutuhkan|open|info|cari)\s+/i, "")
+    // Potong di "/" atau "&" — ambil bagian pertama
+    .split(/\s*[\/&]\s*/)[0]
+    // Hapus suffix kata konteks umum
+    .replace(/\s+(?:pabrik|segera|urgent|dibutuhkan|dicari)$/i, "")
+    // Hapus suffix simbol
     .replace(/[\s\-:*•#]+$/, "")
     .replace(/\s+/g, " ")
     .trim()
@@ -244,7 +258,8 @@ function cleanTitle(raw: string): string {
 // ---------------------------------------------------------------------------
 
 function extractCompanyName(text: string): string | null {
-  // Hapus email dulu agar domain tidak ter-parse sebagai nama perusahaan
+  // Reset flag /g sebelum pakai — cegah state antar panggilan
+  EMAIL_REGEX.lastIndex = 0;
   const textNoEmail = text.replace(EMAIL_REGEX, "");
 
   const labelMatch = textNoEmail.match(
@@ -487,12 +502,12 @@ function isValidLocationCandidate(raw: string): boolean {
 
 function cleanLocationRaw(raw: string): string {
   return raw
-    // Hapus suffix "dan sekitarnya", "& sekitarnya", "area", "raya"
     .replace(/\s*(?:dan\s+sekitar(?:nya)?|&\s*sekitar(?:nya)?|\barea\b|\braya\b)\s*$/i, "")
-    // Ambil bagian pertama sebelum "&", "+", "dan", "atau", "/"
+    // Ambil bagian pertama sebelum "&", "+", "dan", "atau", "/", spasi + nama kota
     .split(/\s*[&+\/]\s*|\s+dan\s+|\s+atau\s+/i)[0]
-    // Hapus prefix label yang ikut terbawa
     .replace(/^(?:proyek|lokasi\s+proyek|penempatan)\s*:\s*/i, "")
+    // Hapus trailing nama kota kedua: "Cikarang Bekasi" → "Cikarang"
+    // Jika hasil masih 2 kata dan keduanya kota, ambil yang pertama
     .trim();
 }
 
@@ -512,11 +527,19 @@ function extractLocationCity(text: string): string | null {
   const labelRegex =
     /(?:lokasi|penempatan|area|wilayah|domisili|kota)\s*[:\-]?\s*([^\n,;.]{3,60})/gi;
 
-  let labelMatch = labelRegex.exec(text);
+   let labelMatch = labelRegex.exec(text);
   while (labelMatch) {
     const raw = cleanLocationRaw(labelMatch[1].split(/[,;]/)[0]);
     if (isValidLocationCandidate(raw)) {
-      return resolveCity(raw);
+      // Jika hasil masih 2 kata, coba resolveCity pada kata pertama dulu
+      const words = raw.split(/\s+/);
+      if (words.length === 2) {
+        const firstWord = words[0];
+        for (const entry of CANONICAL_CITIES) {
+          if (firstWord.toLowerCase() === entry.name) return entry.canonical;
+        }
+      }
+      return resolveCity(raw);  // ← baris ini tetap ada, hanya ditambah blok if di atasnya
     }
     labelMatch = labelRegex.exec(text);
   }
@@ -659,6 +682,12 @@ function extractApplyContact(text: string): string | null {
     /(?:hubungi|contact|wa|whatsapp|telepon|telp|hp)\s*[:\-]?\s*((?:\+62|62|0)[\s-]?8[\d\s-]{8,13})/i;
   const labelPhone = text.match(contactLabelRegex);
   if (labelPhone) return cleanPhone(labelPhone[1]);
+
+    // 4b. Nomor telepon format kota: 021-, 031-, 022-, dll
+  const cityPhoneMatch = text.match(
+    /(?:hubungi|contact|telepon|telp|hrd|call)\s*[:\-]?\s*(0\d{2,3}[\s\-]\d{4,8})/i
+  );
+  if (cityPhoneMatch) return cityPhoneMatch[1].trim();
 
   // 5. Email dengan label
   const contactAreaRegex =
