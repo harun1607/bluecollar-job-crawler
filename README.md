@@ -1,6 +1,6 @@
 # bluecollar-job-crawler
 
-Project magang MyRobin Tech Intern: mengumpulkan lowongan kerja **blue-collar** (driver, kurir, staf gudang, security, cleaning service, operator produksi, dan sejenisnya) dari berbagai sumber, menyimpannya sebagai **CSV**, lalu menyiapkannya untuk diimpor ke **PostgreSQL**.
+Project magang MyRobin Tech Intern: mengumpulkan lowongan kerja **blue-collar** (driver, kurir, staf gudang, security, cleaning service, operator produksi, dan sejenisnya) dari berbagai sumber, lalu menyimpannya langsung ke **PostgreSQL** (database bersama di VPS). Ekspor **CSV** tetap ada sebagai opsi.
 
 Data hasil crawling akan dipantau dan dikurasi lewat CMS di repo [`bluecollar-job-cms`](https://github.com/Myrobin-Tech-Intern/bluecollar-job-cms).
 
@@ -8,10 +8,10 @@ Data hasil crawling akan dipantau dan dikurasi lewat CMS di repo [`bluecollar-jo
 
 | Tahap | Isi | Hasil |
 |---|---|---|
-| 1. Belajar | React.js / Next.js, TypeScript / Node.js, MongoDB / PostgreSQL. Lihat [docs/learning-path.md](docs/learning-path.md). | Catatan belajar + latihan kecil, dibahas bersama mentor |
+| 1. Belajar | Vue.js / Nuxt, TypeScript / Node.js, MongoDB / PostgreSQL. Lihat [docs/learning-path.md](docs/learning-path.md). | Catatan belajar + latihan kecil, dibahas bersama mentor |
 | 2. Riset sumber | Petakan sumber lowongan: akun Instagram, channel/grup Telegram publik, job portal. Catat apa yang boleh dan tidak boleh diambil. | Daftar sumber di `docs/sumber-data.md` |
-| 3. Crawling ke CSV | Satu crawler per sumber di `src/sources/`, semua menghasilkan format yang sama. | File CSV di `data/output/` sesuai [kamus data](docs/data-dictionary.md) |
-| 4. Import ke PostgreSQL | Impor CSV ke tabel di [db/schema.sql](db/schema.sql), dengan deduplikasi lewat `dedupe_hash`. | Data siap dipakai CMS |
+| 3. Crawling ke PostgreSQL | Satu crawler per sumber di `src/sources/`, semua menghasilkan `JobPosting` yang sama. Hasilnya disimpan langsung ke tabel staging `raw_job_postings` di [db/schema.sql](db/schema.sql), dengan deduplikasi lewat `dedupe_hash`, dan setiap run dicatat di `crawl_runs`. | Data siap dikurasi di CMS, lalu dipublikasikan ke `job_posts` |
+| Opsional: CSV | Ekspor dengan kolom yang sama ([kamus data](docs/data-dictionary.md)), untuk cadangan, contoh, atau saat tidak terhubung ke database. | File CSV di `data/output/` |
 
 Sebelum menulis crawler pertama, baca dulu [docs/aturan-crawling.md](docs/aturan-crawling.md).
 
@@ -22,20 +22,22 @@ Butuh Node.js 22 atau lebih baru.
 ```bash
 npm install
 npm run typecheck   # cek tipe TypeScript
-npm run crawl       # jalankan semua crawler, hasil ke data/output/jobs-YYYYMMDD.csv
+npm run crawl       # jalankan semua crawler
 ```
 
-Selama belum ada crawler yang terdaftar di `src/index.ts`, `npm run crawl` hanya menghasilkan CSV berisi header. Contoh isi CSV ada di [data/sample/jobs-sample.csv](data/sample/jobs-sample.csv).
+Saat ini `npm run crawl` masih menulis `data/output/jobs-YYYYMMDD.csv`. Penyimpanan langsung ke PostgreSQL adalah task "[Crawler] Simpan hasil crawl langsung ke raw_job_postings". Setelah task itu selesai, `npm run crawl` menulis ke database lewat `DATABASE_URL` di `.env`, dan CSV hanya dibuat kalau diminta (misalnya `npm run crawl -- --csv`).
+
+Selama belum ada crawler yang terdaftar di `src/index.ts`, hasilnya masih kosong. Contoh data ada di [data/sample/jobs-sample.csv](data/sample/jobs-sample.csv).
 
 ## Struktur
 
 ```
 src/
-  job-posting.ts   tipe JobPosting dan urutan kolom CSV (kontrak data)
-  csv.ts           penulis CSV
-  index.ts         menjalankan semua crawler, menulis satu CSV per hari
+  job-posting.ts   tipe JobPosting dan urutan kolom (kontrak data, sama dengan raw_job_postings)
+  csv.ts           penulis CSV (opsional)
+  index.ts         menjalankan semua crawler dan menyimpan hasilnya
   sources/         satu file per sumber (instagram.ts, telegram.ts, ...)
-db/schema.sql      tabel PostgreSQL: job_postings dan crawl_runs
+db/schema.sql      tabel PostgreSQL: lapis publikasi (ERD) dan lapis staging (lihat bagian Desain data)
 data/sample/       contoh CSV (data fiktif)
 data/output/       hasil crawling, tidak di-commit
 docs/              learning path, kamus data, aturan crawling
@@ -47,3 +49,17 @@ docs/              learning path, kamus data, aturan crawling
 - Minta review mentor sebelum merge.
 - **Jangan commit** hasil crawling, file `.env`, token, atau cookie. Folder `data/output/` sudah di-ignore.
 - Kalau format kolom berubah, ubah `src/job-posting.ts`, `docs/data-dictionary.md`, dan `db/schema.sql` di PR yang sama.
+
+## Desain data
+
+[db/schema.sql](db/schema.sql) berisi dua lapis:
+
+| Lapis | Tabel | Diisi oleh |
+|---|---|---|
+| Publikasi | `companies`, `job_categories`, `locations`, `benefits`, `job_posts`, `job_post_requirements`, `job_post_benefits`, `job_post_apply_channels` | Kurator di CMS |
+| Staging | `crawl_runs`, `raw_job_postings` | Crawler |
+
+- Kedua lapis tergambar di [ERD Loker Blue Collar v2 (FigJam)](https://www.figma.com/board/vc7BE8dqbrIgU2LdhXUpcR/ERD-Loker-Blue-Collar?node-id=8-517) dan di [docs/erd-loker-blue-collar-v2.drawio](docs/erd-loker-blue-collar-v2.drawio) (gambar: [PNG](docs/erd-loker-blue-collar-v2.png)). Versi draw.io dibuat dari `schema.sql`; kalau schema berubah, perbarui juga file ini.
+- Cara memindahkan data dari staging ke publikasi ada di [docs/data-dictionary.md](docs/data-dictionary.md#dari-staging-ke-publikasi).
+- `schema.sql` aman dijalankan ulang di database yang sudah ada.
+- Kalau ERD berubah, ubah `schema.sql` dan kamus data di pull request yang sama, dan diskusikan dulu dengan mentor.

@@ -1,10 +1,10 @@
 # Learning path
 
-Arahan mentor: pelajari teknologi yang dipakai di project ini sebelum mulai crawling. Pilih satu dari tiap pasangan sesuai arahan mentor; yang dicetak tebal adalah pilihan default project ini.
+Arahan mentor: pelajari teknologi yang dipakai di project ini sebelum mulai crawling. Untuk database dan backend pilih sesuai arahan mentor (yang dicetak tebal adalah pilihan default project ini). Frontend memakai Vue.js dan Nuxt.
 
 | Area | Pilihan | Dipakai di |
 |---|---|---|
-| Frontend | React.js atau **Next.js** | CMS monitoring (`bluecollar-job-cms`) |
+| Frontend | **Vue.js** dan **Nuxt** | CMS monitoring (`bluecollar-job-cms`) |
 | Bahasa & runtime | **TypeScript** di atas **Node.js** | Crawler dan CMS |
 | Database | MongoDB atau **PostgreSQL** | Tujuan akhir data adalah PostgreSQL |
 
@@ -23,7 +23,7 @@ Arahan mentor: pelajari teknologi yang dipakai di project ini sebelum mulai craw
    - Latihan: jalankan [db/schema.sql](../db/schema.sql) di database lokal lalu impor [data/sample/jobs-sample.csv](../data/sample/jobs-sample.csv):
      ```bash
      psql "$DATABASE_URL" -f db/schema.sql
-     psql "$DATABASE_URL" -c "\copy job_postings (source,source_url,source_post_id,dedupe_hash,title,company_name,category,employment_type,location_city,location_province,salary_min,salary_max,salary_period,requirements,apply_contact,raw_text,posted_at,crawled_at) FROM 'data/sample/jobs-sample.csv' WITH (FORMAT csv, HEADER true)"
+     psql "$DATABASE_URL" -c "\copy raw_job_postings (source,source_url,source_post_id,dedupe_hash,title,company_name,category,employment_type,location_city,location_province,salary_min,salary_max,salary_period,requirements,apply_contact,raw_text,posted_at,crawled_at) FROM 'data/sample/jobs-sample.csv' WITH (FORMAT csv, HEADER true)"
      ```
    - Referensi: https://www.postgresql.org/docs/current/tutorial.html
 
@@ -32,11 +32,11 @@ Arahan mentor: pelajari teknologi yang dipakai di project ini sebelum mulai craw
    - Backend MyRobin memakai MongoDB, jadi cukup paham konsepnya.
    - Referensi: https://www.mongodb.com/docs/manual/introduction/
 
-4. **React.js lalu Next.js**
-   - Komponen, props, state, menampilkan list dan form.
-   - Next.js App Router: routing, server component, route handler, mengambil data dari PostgreSQL.
+4. **Vue.js lalu Nuxt**
+   - Vue 3 Composition API: komponen, props, `ref`/`reactive`, menampilkan list dan form.
+   - Nuxt: routing berbasis file, server routes (`server/api`), `useFetch`, mengambil data dari PostgreSQL.
    - Latihan: halaman yang menampilkan isi CSV contoh sebagai tabel.
-   - Referensi: https://react.dev/learn, https://nextjs.org/learn
+   - Referensi: https://vuejs.org/guide/, https://nuxt.com/docs
 
 5. **Crawling**
    - Bedanya API resmi, halaman HTML statis, dan halaman yang dirender JavaScript.

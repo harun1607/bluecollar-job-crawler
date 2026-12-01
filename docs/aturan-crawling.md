@@ -5,7 +5,7 @@ Wajib dibaca sebelum menulis crawler. Kalau ragu sebuah sumber boleh diambil ata
 ## Sumber dan izin
 
 - **Utamakan API resmi atau data yang memang dibuka untuk publik.** Contoh: Telegram Bot API atau MTProto untuk channel publik, feed atau API resmi dari job portal.
-- **Instagram:** syarat layanan Meta melarang pengambilan data otomatis tanpa izin. Jangan membuat crawler yang login otomatis, melewati batasan, atau memakai akun palsu. Untuk tahap awal, data Instagram dikumpulkan manual atau semi-manual (salin dari post publik), lalu dimasukkan ke CSV dengan format yang sama.
+- **Instagram:** syarat layanan Meta melarang pengambilan data otomatis tanpa izin. Jangan membuat crawler yang login otomatis, melewati batasan, atau memakai akun palsu. Untuk tahap awal, data Instagram dikumpulkan manual atau semi-manual (salin dari post publik), lalu dimasukkan ke `raw_job_postings` dengan format yang sama (lewat script, atau lewat CSV kalau perlu).
 - **Job portal:** baca dulu `robots.txt` dan syarat layanannya. Kalau dilarang, catat di `docs/sumber-data.md` dan jangan di-crawl.
 - Jangan pernah melewati login, captcha, paywall, atau proteksi anti-bot.
 
@@ -22,7 +22,7 @@ Postingan lowongan sering memuat nama dan nomor HP perekrut. Data ini termasuk d
 - Ambil hanya kontak yang memang dicantumkan untuk melamar (`apply_contact`). Jangan mengambil profil, foto, atau daftar follower akun.
 - Jangan mengambil data pelamar atau komentar orang lain.
 - **Hasil crawling tidak boleh di-commit ke Git** dan tidak boleh dibagikan ke luar tim. Folder `data/output/` sudah di-ignore.
-- Jangan menampilkan isi CSV di log, screenshot publik, atau media sosial.
+- Jangan menampilkan isi data hasil crawling (tabel database maupun CSV) di log, screenshot publik, atau media sosial.
 
 ## Rahasia
 

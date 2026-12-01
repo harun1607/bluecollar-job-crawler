@@ -19,6 +19,6 @@ export const telegramCrawler: Crawler = {
 Lalu daftarkan di array `crawlers` pada `src/index.ts`.
 
 Aturan:
-- Semua crawler menghasilkan `JobPosting` yang sama, jadi CSV dari sumber mana pun formatnya sama.
+- Semua crawler menghasilkan `JobPosting` yang sama, jadi data dari sumber mana pun formatnya sama.
 - Simpan teks asli di `raw_text`. Parsing gaji, lokasi, dan kategori boleh belum sempurna; kurasinya lewat CMS.
 - Ikuti [docs/aturan-crawling.md](../../docs/aturan-crawling.md).
