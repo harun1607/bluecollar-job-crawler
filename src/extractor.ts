@@ -35,10 +35,6 @@ export interface ExtractedJob {
 // Keyword maps
 // ---------------------------------------------------------------------------
 
-/**
- * Peta kategori → keyword yang mengindikasikan kategori tersebut.
- * Tambahkan keyword baru di sini jika ada posisi yang belum tertangkap.
- */
 const CATEGORY_KEYWORDS: Record<Category, string[]> = {
   driver: [
     "driver", "sopir", "pengemudi", "supir",
@@ -104,15 +100,8 @@ const SALARY_PERIOD_KEYWORDS: Record<SalaryPeriod, string[]> = {
   hour:  ["jam", "per jam", "hourly", "/jam"],
 };
 
-/**
- * Cek apakah keyword ada dalam teks dengan word-boundary.
- * Mencegah "cs" cocok di "akses", "ob" cocok di "obat", dll.
- */
 function hasKeyword(text: string, keyword: string): boolean {
-  // Escape karakter regex dalam keyword
   const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  // Gunakan word boundary \b untuk kata tunggal,
-  // atau spasi/awal-akhir untuk frasa multi-kata
   const pattern = keyword.includes(" ")
     ? `(?:^|\\s)${escaped}(?:\\s|$)`
     : `\\b${escaped}\\b`;
@@ -123,25 +112,17 @@ function hasKeyword(text: string, keyword: string): boolean {
 // Regex patterns
 // ---------------------------------------------------------------------------
 
-// Nomor telepon Indonesia: 08xxx, +628xxx, 628xxx
 const PHONE_REGEX =
   /(?:\+62|62|0)[\s-]?8[\d][\d\s-]{6,11}\d/g;
 
-// Email standar
 const EMAIL_REGEX =
   /[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/g;
 
-// URL pendaftaran / apply
 const URL_REGEX =
   /https?:\/\/[^\s<>"')\]]+/g;
 
-// Nominal gaji: Rp4.000.000 / Rp 4 juta / 4-5 juta / IDR 4,000,000
 const SALARY_PATTERN =
   /(?:rp\.?\s*|idr\s*)?(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+)\s*(?:juta|jt|rb|ribu)?(?:\s*[-–]\s*(?:rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+)\s*(?:juta|jt|rb|ribu)?)?/gi;
-
-// Label lokasi umum
-const LOCATION_LABEL_REGEX =
-  /(?:lokasi|penempatan|area|wilayah|domisili|kota)\s*[:\-]?\s*([^\n,;.]{3,60})/gi;
 
 // Label perusahaan
 const COMPANY_LABEL_REGEX =
@@ -173,19 +154,15 @@ export function extractJobInfo(text: string): ExtractedJob {
 }
 
 // ---------------------------------------------------------------------------
-// Normalisasi teks (tanpa hilangkan informasi penting)
+// Normalisasi teks
 // ---------------------------------------------------------------------------
 
 function normalizeText(text: string): string {
   return text
-    // Hapus karakter invisible / zero-width
     .replace(/[\u200B-\u200D\uFEFF]/g, "")
-    // Normalisasi newline
     .replace(/\r\n/g, "\n")
     .replace(/\r/g, "\n")
-    // Kompres spasi horizontal (bukan newline)
     .replace(/[ \t]+/g, " ")
-    // Kompres newline berlebih (max 2 berturutan)
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -195,9 +172,6 @@ function normalizeText(text: string): string {
 // ---------------------------------------------------------------------------
 
 function extractJobTitle(text: string): string | null {
-  const lower = text.toLowerCase();
-
-  // Cari label eksplisit dulu
   const labelPatterns = [
     /(?:posisi|jabatan|lowongan|dibutuhkan|dicari|vacancy|position)\s*[:\-]?\s*([^\n,;.]{2,60})/i,
     /(?:kami\s+)?(?:membuka|membutuhkan)\s+(?:lowongan\s+)?(?:untuk\s+)?(?:posisi\s+)?([^\n,;.]{2,60})/i,
@@ -211,7 +185,6 @@ function extractJobTitle(text: string): string | null {
     }
   }
 
-  // Fallback: cari keyword posisi yang muncul di awal baris
   const lines = text.split("\n").map((l) => l.trim()).filter((l) => l.length > 0);
 
   for (const line of lines) {
@@ -219,7 +192,6 @@ function extractJobTitle(text: string): string | null {
     for (const [category, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
       if (category === "lainnya") continue;
       for (const kw of keywords) {
-        // Hanya ambil jika keyword muncul di awal baris (lebih presisi)
         if (lineLower.startsWith(kw) || hasKeyword(lineLower, kw)) {
           const candidate = cleanTitle(line.split(/[,;|(]/)[0]);
           if (isTitleValid(candidate) && candidate.length <= 60) {
@@ -233,28 +205,20 @@ function extractJobTitle(text: string): string | null {
   return null;
 }
 
-/** Validasi apakah title hasil ekstraksi masuk akal. */
 function isTitleValid(title: string | null): boolean {
   if (!title) return false;
-  // Minimal 3 karakter
   if (title.length < 3) return false;
-  // Bukan hanya angka atau simbol
   if (/^[\d\s\W]+$/.test(title)) return false;
-  // Tidak terlalu panjang (lebih dari 8 kata kemungkinan kalimat, bukan title)
   if (title.split(/\s+/).length > 8) return false;
   return true;
 }
 
 function cleanTitle(raw: string): string {
   return raw
-    // Hapus prefix simbol, emoji, angka di awal
     .replace(/^[\s\-:*•#🔴🟢✅❌📢📣\d.]+/, "")
-    // Hapus suffix simbol
     .replace(/[\s\-:*•#]+$/, "")
-    // Normalisasi spasi
     .replace(/\s+/g, " ")
     .trim()
-    // Kapitalisasi kata pertama
     .replace(/^\w/, (c) => c.toUpperCase());
 }
 
@@ -263,7 +227,6 @@ function cleanTitle(raw: string): string {
 // ---------------------------------------------------------------------------
 
 function extractCompanyName(text: string): string | null {
-  // Cari label "perusahaan: ..." atau "company: ..." dulu
   const labelMatch = text.match(
     /(?:perusahaan|company|nama\s+perusahaan)\s*[:\-]\s*([^\n,;.]{3,60})/i
   );
@@ -272,7 +235,6 @@ function extractCompanyName(text: string): string | null {
     if (candidate.length >= 3) return normalizeCompanyName(candidate);
   }
 
-  // Cari PT / CV / UD diikuti nama
   const entityMatch = text.match(
     /\b((?:pt|cv|ud)\.?\s+[A-Za-z][^\n,;.]{2,50})/i
   );
@@ -289,7 +251,6 @@ function normalizeCompanyName(raw: string): string {
     .replace(/[\s\-:*•]+$/, "")
     .replace(/\s+/g, " ")
     .trim()
-    // Title case
     .replace(/\b\w/g, (c) => c.toUpperCase())
     .slice(0, 150);
 }
@@ -300,8 +261,6 @@ function normalizeCompanyName(raw: string): string {
 
 function extractCategory(text: string): Category | null {
   const lower = text.toLowerCase();
-
-  // Hitung skor per kategori — ambil yang paling banyak match
   const scores: Partial<Record<Category, number>> = {};
 
   const priority: Category[] = [
@@ -319,7 +278,6 @@ function extractCategory(text: string): Category | null {
 
   if (Object.keys(scores).length === 0) return null;
 
-  // Ambil kategori dengan skor tertinggi
   const best = (Object.entries(scores) as [Category, number][])
     .sort((a, b) => b[1] - a[1])[0];
 
@@ -343,63 +301,239 @@ function extractEmploymentType(text: string): EmploymentType | null {
 }
 
 // ---------------------------------------------------------------------------
-// Location
+// Location (P3)
 // ---------------------------------------------------------------------------
 
 /**
- * Daftar provinsi Indonesia — untuk deteksi dari teks bebas.
+ * Alias singkat yang sering muncul di pesan Telegram.
+ * Key = teks di pesan (lowercase), Value = nama kanonik.
  */
-const PROVINCES: string[] = [
-  "aceh", "sumatera utara", "sumut", "sumatera barat", "sumbar",
-  "riau", "kepulauan riau", "jambi", "sumatera selatan", "sumsel",
-  "bengkulu", "lampung", "bangka belitung", "babel",
-  "dki jakarta", "jakarta", "jawa barat", "jabar",
-  "jawa tengah", "jateng", "di yogyakarta", "yogyakarta", "jogja",
-  "jawa timur", "jatim", "banten", "bali",
-  "nusa tenggara barat", "ntb", "nusa tenggara timur", "ntt",
-  "kalimantan barat", "kalbar", "kalimantan tengah", "kalteng",
-  "kalimantan selatan", "kalsel", "kalimantan timur", "kaltim",
-  "kalimantan utara", "kaltara", "sulawesi utara", "sulut",
-  "sulawesi tengah", "sulteng", "sulawesi selatan", "sulsel",
-  "sulawesi tenggara", "sultra", "gorontalo", "sulawesi barat", "sulbar",
-  "maluku", "maluku utara", "papua", "papua barat",
+const CITY_ALIASES: Record<string, string> = {
+  // Jakarta & sekitarnya
+  "jkt":        "Jakarta",
+  "jaksel":     "Jakarta Selatan",
+  "jakpus":     "Jakarta Pusat",
+  "jakut":      "Jakarta Utara",
+  "jaktim":     "Jakarta Timur",
+  "jakbar":     "Jakarta Barat",
+  "tangsel":    "Tangerang Selatan",
+  "tgsel":      "Tangerang Selatan",
+  "tng":        "Tangerang",
+  "bks":        "Bekasi",
+  "bgr":        "Bogor",
+  // Jawa Barat
+  "bdg":        "Bandung",
+  "ckrng":      "Cikarang",
+  "krwng":      "Karawang",
+  // Jawa Tengah & DIY
+  "smg":        "Semarang",
+  "solo":       "Solo",
+  "yk":         "Yogyakarta",
+  "jogja":      "Yogyakarta",
+  "yogya":      "Yogyakarta",
+  "pwt":        "Purwokerto",
+  // Jawa Timur
+  "sby":        "Surabaya",
+  "mlg":        "Malang",
+  "sdj":        "Sidoarjo",
+  "gsk":        "Gresik",
+  // Sumatera
+  "mdn":        "Medan",
+  "pkb":        "Pekanbaru",
+  "plg":        "Palembang",
+  "pdg":        "Padang",
+  // Kalimantan
+  "blp":        "Balikpapan",
+  "smr":        "Samarinda",
+  "bjm":        "Banjarmasin",
+  "ptk":        "Pontianak",
+  // Sulawesi
+  "mks":        "Makassar",
+  "mnd":        "Manado",
+  // Bali & NTB
+  "dps":        "Denpasar",
+  "mtm":        "Mataram",
+};
+
+/**
+ * Daftar kota kanonikal — SPESIFIK ke UMUM.
+ * "jakarta selatan" harus dicek sebelum "jakarta".
+ */
+const CANONICAL_CITIES: { name: string; canonical: string }[] = [
+  // Jakarta — sub-kota dulu
+  { name: "jakarta pusat",     canonical: "Jakarta Pusat" },
+  { name: "jakarta selatan",   canonical: "Jakarta Selatan" },
+  { name: "jakarta utara",     canonical: "Jakarta Utara" },
+  { name: "jakarta timur",     canonical: "Jakarta Timur" },
+  { name: "jakarta barat",     canonical: "Jakarta Barat" },
+  { name: "jakarta",           canonical: "Jakarta" },
+  // Tangerang
+  { name: "tangerang selatan", canonical: "Tangerang Selatan" },
+  { name: "tangerang",         canonical: "Tangerang" },
+  // Jabodetabek lainnya
+  { name: "depok",             canonical: "Depok" },
+  { name: "bekasi",            canonical: "Bekasi" },
+  { name: "bogor",             canonical: "Bogor" },
+  // Jawa Barat
+  { name: "bandung",           canonical: "Bandung" },
+  { name: "cimahi",            canonical: "Cimahi" },
+  { name: "cikarang",          canonical: "Cikarang" },
+  { name: "karawang",          canonical: "Karawang" },
+  { name: "serang",            canonical: "Serang" },
+  { name: "cilegon",           canonical: "Cilegon" },
+  { name: "sukabumi",          canonical: "Sukabumi" },
+  { name: "cirebon",           canonical: "Cirebon" },
+  { name: "tasikmalaya",       canonical: "Tasikmalaya" },
+  // Jawa Tengah & DIY
+  { name: "semarang",          canonical: "Semarang" },
+  { name: "surakarta",         canonical: "Solo" },
+  { name: "yogyakarta",        canonical: "Yogyakarta" },
+  { name: "purwokerto",        canonical: "Purwokerto" },
+  { name: "madiun",            canonical: "Madiun" },
+  { name: "kediri",            canonical: "Kediri" },
+  // Jawa Timur
+  { name: "surabaya",          canonical: "Surabaya" },
+  { name: "malang",            canonical: "Malang" },
+  { name: "sidoarjo",          canonical: "Sidoarjo" },
+  { name: "gresik",            canonical: "Gresik" },
+  { name: "mojokerto",         canonical: "Mojokerto" },
+  { name: "pasuruan",          canonical: "Pasuruan" },
+  { name: "jember",            canonical: "Jember" },
+  { name: "banyuwangi",        canonical: "Banyuwangi" },
+  { name: "probolinggo",       canonical: "Probolinggo" },
+  // Sumatera
+  { name: "medan",             canonical: "Medan" },
+  { name: "pekanbaru",         canonical: "Pekanbaru" },
+  { name: "palembang",         canonical: "Palembang" },
+  { name: "padang",            canonical: "Padang" },
+  { name: "batam",             canonical: "Batam" },
+  // Kalimantan
+  { name: "balikpapan",        canonical: "Balikpapan" },
+  { name: "samarinda",         canonical: "Samarinda" },
+  { name: "banjarmasin",       canonical: "Banjarmasin" },
+  { name: "pontianak",         canonical: "Pontianak" },
+  // Sulawesi
+  { name: "makassar",          canonical: "Makassar" },
+  { name: "manado",            canonical: "Manado" },
+  // Bali & NTB
+  { name: "denpasar",          canonical: "Denpasar" },
+  { name: "mataram",           canonical: "Mataram" },
 ];
 
 /**
- * Kota-kota besar yang sering muncul di lowongan blue-collar.
+ * Daftar provinsi — frasa panjang sebelum alias pendek
+ * agar "papua barat" tidak terpotong menjadi "papua".
  */
-const MAJOR_CITIES: string[] = [
-  "jakarta", "jakarta pusat", "jakarta selatan", "jakarta utara",
-  "jakarta timur", "jakarta barat",
-  "surabaya", "bandung", "medan", "semarang", "makassar",
-  "palembang", "tangerang", "tangerang selatan", "depok",
-  "bekasi", "bogor", "malang", "pekanbaru", "batam",
-  "balikpapan", "banjarmasin", "pontianak", "manado",
-  "samarinda", "padang", "denpasar", "mataram",
-  "cimahi", "cikarang", "karawang", "serang", "cilegon",
-  "sukabumi", "cirebon", "tasikmalaya", "purwokerto",
-  "yogyakarta", "solo", "surakarta", "madiun", "kediri",
-  "jember", "banyuwangi", "sidoarjo", "gresik", "mojokerto",
-  "pasuruan", "probolinggo",
+const PROVINCE_ENTRIES: { name: string; canonical: string }[] = [
+  { name: "aceh",                canonical: "Aceh" },
+  { name: "sumatera utara",      canonical: "Sumatera Utara" },
+  { name: "sumut",               canonical: "Sumatera Utara" },
+  { name: "sumatera barat",      canonical: "Sumatera Barat" },
+  { name: "sumbar",              canonical: "Sumatera Barat" },
+  { name: "riau",                canonical: "Riau" },
+  { name: "kepulauan riau",      canonical: "Kepulauan Riau" },
+  { name: "jambi",               canonical: "Jambi" },
+  { name: "sumatera selatan",    canonical: "Sumatera Selatan" },
+  { name: "sumsel",              canonical: "Sumatera Selatan" },
+  { name: "bengkulu",            canonical: "Bengkulu" },
+  { name: "lampung",             canonical: "Lampung" },
+  { name: "bangka belitung",     canonical: "Bangka Belitung" },
+  { name: "babel",               canonical: "Bangka Belitung" },
+  { name: "dki jakarta",         canonical: "DKI Jakarta" },
+  { name: "jawa barat",          canonical: "Jawa Barat" },
+  { name: "jabar",               canonical: "Jawa Barat" },
+  { name: "jawa tengah",         canonical: "Jawa Tengah" },
+  { name: "jateng",              canonical: "Jawa Tengah" },
+  { name: "di yogyakarta",       canonical: "DI Yogyakarta" },
+  { name: "yogyakarta",          canonical: "DI Yogyakarta" },
+  { name: "jogja",               canonical: "DI Yogyakarta" },
+  { name: "jawa timur",          canonical: "Jawa Timur" },
+  { name: "jatim",               canonical: "Jawa Timur" },
+  { name: "banten",              canonical: "Banten" },
+  { name: "bali",                canonical: "Bali" },
+  { name: "nusa tenggara barat", canonical: "Nusa Tenggara Barat" },
+  { name: "ntb",                 canonical: "Nusa Tenggara Barat" },
+  { name: "nusa tenggara timur", canonical: "Nusa Tenggara Timur" },
+  { name: "ntt",                 canonical: "Nusa Tenggara Timur" },
+  { name: "kalimantan barat",    canonical: "Kalimantan Barat" },
+  { name: "kalbar",              canonical: "Kalimantan Barat" },
+  { name: "kalimantan tengah",   canonical: "Kalimantan Tengah" },
+  { name: "kalteng",             canonical: "Kalimantan Tengah" },
+  { name: "kalimantan selatan",  canonical: "Kalimantan Selatan" },
+  { name: "kalsel",              canonical: "Kalimantan Selatan" },
+  { name: "kalimantan timur",    canonical: "Kalimantan Timur" },
+  { name: "kaltim",              canonical: "Kalimantan Timur" },
+  { name: "kalimantan utara",    canonical: "Kalimantan Utara" },
+  { name: "kaltara",             canonical: "Kalimantan Utara" },
+  { name: "sulawesi utara",      canonical: "Sulawesi Utara" },
+  { name: "sulut",               canonical: "Sulawesi Utara" },
+  { name: "sulawesi tengah",     canonical: "Sulawesi Tengah" },
+  { name: "sulteng",             canonical: "Sulawesi Tengah" },
+  { name: "sulawesi selatan",    canonical: "Sulawesi Selatan" },
+  { name: "sulsel",              canonical: "Sulawesi Selatan" },
+  { name: "sulawesi tenggara",   canonical: "Sulawesi Tenggara" },
+  { name: "sultra",              canonical: "Sulawesi Tenggara" },
+  { name: "gorontalo",           canonical: "Gorontalo" },
+  { name: "sulawesi barat",      canonical: "Sulawesi Barat" },
+  { name: "sulbar",              canonical: "Sulawesi Barat" },
+  { name: "maluku utara",        canonical: "Maluku Utara" },
+  { name: "maluku",              canonical: "Maluku" },
+  { name: "papua barat",         canonical: "Papua Barat" },
+  { name: "papua",               canonical: "Papua" },
 ];
+
+/**
+ * Tolak kandidat lokasi dari label jika terlalu panjang
+ * atau kemungkinan bukan nama kota (kalimat, angka, dll).
+ */
+function isValidLocationCandidate(raw: string): boolean {
+  if (!raw || raw.length < 3 || raw.length > 50) return false;
+  if (/^[\d\s\W]+$/.test(raw)) return false;
+  if (raw.trim().split(/\s+/).length > 4) return false;
+  return true;
+}
+
+/**
+ * Normalisasi teks mentah hasil label ke nama kanonik.
+ * Jika tidak dikenal, kembalikan title case dari teks asli.
+ */
+function resolveCity(raw: string): string {
+  const lower = raw.toLowerCase().trim();
+
+  if (CITY_ALIASES[lower]) return CITY_ALIASES[lower];
+
+  for (const entry of CANONICAL_CITIES) {
+    if (lower === entry.name) return entry.canonical;
+  }
+
+  return raw.trim().replace(/\b\w/g, (c) => c.toUpperCase());
+}
 
 function extractLocationCity(text: string): string | null {
   const lower = text.toLowerCase();
 
-  // Cari label lokasi dulu
-  const labelMatches = [...text.matchAll(LOCATION_LABEL_REGEX)];
-  if (labelMatches.length > 0) {
-    const raw = labelMatches[0][1].trim();
-    // Ambil bagian pertama sebelum koma
-    return raw.split(/[,;]/)[0].trim();
+  // ── Jalur 1: label eksplisit ─────────────────────────────────────────────
+  // Regex dibuat di dalam fungsi (bukan const) agar tidak ada state /g antar panggilan
+  const labelRegex =
+    /(?:lokasi|penempatan|area|wilayah|domisili|kota)\s*[:\-]?\s*([^\n,;.]{3,60})/gi;
+
+  let labelMatch = labelRegex.exec(text);
+  while (labelMatch) {
+    const raw = labelMatch[1].split(/[,;]/)[0].trim();
+    if (isValidLocationCandidate(raw)) {
+      return resolveCity(raw);
+    }
+    labelMatch = labelRegex.exec(text);
   }
 
-  // Fallback: cari nama kota dikenal
-  for (const city of MAJOR_CITIES) {
-    if (lower.includes(city)) {
-      // Capitalize setiap kata
-      return city.replace(/\b\w/g, (c) => c.toUpperCase());
-    }
+  // ── Jalur 2: alias singkat di teks bebas ─────────────────────────────────
+  for (const [alias, canonical] of Object.entries(CITY_ALIASES)) {
+    if (hasKeyword(lower, alias)) return canonical;
+  }
+
+  // ── Jalur 3: nama kota kanonikal (spesifik → umum) ───────────────────────
+  for (const entry of CANONICAL_CITIES) {
+    if (hasKeyword(lower, entry.name)) return entry.canonical;
   }
 
   return null;
@@ -408,10 +542,9 @@ function extractLocationCity(text: string): string | null {
 function extractLocationProvince(text: string): string | null {
   const lower = text.toLowerCase();
 
-  for (const prov of PROVINCES) {
-    if (lower.includes(prov)) {
-      return prov.replace(/\b\w/g, (c) => c.toUpperCase());
-    }
+  // PROVINCE_ENTRIES sudah diurutkan: frasa panjang sebelum alias pendek
+  for (const entry of PROVINCE_ENTRIES) {
+    if (hasKeyword(lower, entry.name)) return entry.canonical;
   }
 
   return null;
@@ -431,7 +564,6 @@ interface SalaryResult {
 function extractSalary(text: string): SalaryResult {
   const lower = text.toLowerCase();
 
-  // Cari konteks gaji terlebih dahulu
   const salaryContextRegex =
     /(?:gaji|salary|upah|penghasilan|income|take\s+home)\s*[:\-]?\s*([^\n]{3,80})/gi;
 
@@ -442,10 +574,8 @@ function extractSalary(text: string): SalaryResult {
     return { salaryMin: null, salaryMax: null, salaryPeriod: null, salaryText: null };
   }
 
-  // Parse angka dari salaryText
   const numbers = parseSalaryNumbers(salaryText);
 
-  // Tentukan periode
   let salaryPeriod: SalaryPeriod | null = null;
   for (const [period, keywords] of Object.entries(SALARY_PERIOD_KEYWORDS)) {
     for (const kw of keywords) {
@@ -457,7 +587,6 @@ function extractSalary(text: string): SalaryResult {
     if (salaryPeriod) break;
   }
 
-  // Default: bulanan jika tidak ada keterangan
   if (!salaryPeriod && numbers.length > 0) salaryPeriod = "month";
 
   return {
@@ -472,7 +601,6 @@ function parseSalaryNumbers(text: string): number[] {
   const lower = text.toLowerCase();
   const results: number[] = [];
 
-  // Cari pola angka + multiplier (juta/ribu)
   const numberRegex =
     /(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+)\s*(juta|jt|ribu|rb|k)?/gi;
 
@@ -484,7 +612,6 @@ function parseSalaryNumbers(text: string): number[] {
     if (unit === "juta" || unit === "jt")       value *= 1_000_000;
     else if (unit === "ribu" || unit === "rb" || unit === "k") value *= 1_000;
 
-    // Validasi range gaji yang masuk akal (100rb - 100jt)
     if (value >= 100_000 && value <= 100_000_000) {
       results.push(Math.round(value));
     }
@@ -508,12 +635,11 @@ function extractRequirements(text: string): string | null {
 
   const raw = requirementSection[1].trim();
 
-  // Ambil max 500 karakter, bersihkan
   const lines = raw
     .split("\n")
     .map((l) => l.replace(/^[\s*•\-–]+/, "").trim())
     .filter((l) => l.length > 0)
-    .slice(0, 10); // max 10 poin
+    .slice(0, 10);
 
   return lines.join("; ").slice(0, 500) || null;
 }
@@ -523,32 +649,25 @@ function extractRequirements(text: string): string | null {
 // ---------------------------------------------------------------------------
 
 function extractApplyContact(text: string): string | null {
-  // Prioritas: URL apply/daftar > WhatsApp > email > telepon biasa
-
-  // Cari link apply/daftar/form
   const applyLinkRegex =
     /(?:daftar|apply|lamar|kirim\s+cv|send\s+cv|form|pendaftaran)\s*(?:di|ke|via|melalui|:)?\s*(https?:\/\/[^\s<>"')\]]+)/gi;
 
   const applyMatch = applyLinkRegex.exec(text);
   if (applyMatch) return applyMatch[1].trim();
 
-  // Cari WhatsApp link
   const waMatch = text.match(/https?:\/\/(?:wa\.me|api\.whatsapp\.com)\/[^\s<>"')\]]+/i);
   if (waMatch) return waMatch[0].trim();
 
-  // Cari label "hubungi/wa/whatsapp" + nomor
   const contactLabelRegex =
     /(?:hubungi|contact|wa|whatsapp|telepon|telp|hp)\s*[:\-]?\s*((?:\+62|62|0)[\s-]?8[\d\s-]{8,13})/i;
   const labelPhone = text.match(contactLabelRegex);
   if (labelPhone) return cleanPhone(labelPhone[1]);
 
-  // Cari email di area kontak
   const contactAreaRegex =
     /(?:hubungi|contact|kirim|send|email|e-mail)\s*[:\-]?\s*([a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,})/i;
   const emailMatch = text.match(contactAreaRegex);
   if (emailMatch) return emailMatch[1].trim();
 
-  // Fallback: nomor telepon pertama yang ditemukan
   const phones = text.match(PHONE_REGEX);
   if (phones && phones.length > 0) return cleanPhone(phones[0]);
 
@@ -556,7 +675,6 @@ function extractApplyContact(text: string): string | null {
 }
 
 function cleanPhone(raw: string): string {
-  // Normalisasi ke format +62xxx
   const digits = raw.replace(/[\s-]/g, "");
   if (digits.startsWith("0")) return "+62" + digits.slice(1);
   if (digits.startsWith("62")) return "+" + digits;
