@@ -9,3 +9,5 @@ data/checkpoint.json
 channels.example.json
 logs/
 data/
+# Model OCR Tesseract — file besar, bukan source code
+*.traineddata
