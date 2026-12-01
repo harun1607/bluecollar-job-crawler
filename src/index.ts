@@ -23,6 +23,7 @@ import { validateMediaFile } from "./media/media-validator.ts";
 import { runOcr, skipOcr }  from "./ocr/ocr-service.ts";
 import { combineTexts }      from "./media/text-combiner.ts";
 import { TelegramClient } from "telegram";
+import { Deduplicator } from "./deduplicator.ts";
 
 // ---------------------------------------------------------------------------
 // Lock — cegah dua proses jalan bersamaan
@@ -110,6 +111,19 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+    // ── Deduplicator ────────────────────────────────────────────────────────
+  const deduplicator = new Deduplicator(
+    process.env.DEDUPE_FILE ?? "data/dedupe-hashes.json"
+  );
+  try {
+    await deduplicator.load();
+    log.info("orchestrator", "Deduplicator dimuat.", { knownHashes: deduplicator.size });
+  } catch (err) {
+    log.fatal("orchestrator", "Gagal load deduplicator.", err);
+    await releaseLock();
+    process.exit(1);
+  }
+
   // ── Telegram Collector ──────────────────────────────────────────────────
   const collector = new TelegramCollector(config, checkpoint, log);
   try {
@@ -135,9 +149,7 @@ async function main(): Promise<void> {
     failed:            0,
   };
 
-  // dedupe set — cegah hash yang sama masuk dua kali dalam satu run
-  const seenHashes = new Set<string>();
-
+  
   // Tampung hasil accepted untuk ditulis ke CSV
   const acceptedRows: JobPosting[] = [];
 
@@ -240,7 +252,7 @@ async function main(): Promise<void> {
           reasons:  validation.reasons,
         });
 
-        // ── Deduplikasi ───────────────────────────────────────────────────
+          // ── Deduplikasi ───────────────────────────────────────────────────
         if (validation.status === "accepted") {
           if (!normalized.jobTitle || !normalized.category) {
             validation.status = "review" as typeof validation.status;
@@ -252,14 +264,14 @@ async function main(): Promise<void> {
               location_city: normalized.locationCity ?? undefined,
             });
 
-            if (seenHashes.has(hash)) {
-              msgLog.debug("orchestrator", "Duplikat dalam run ini, dilewati.");
+            if (deduplicator.has(hash)) {
+              msgLog.debug("orchestrator", "Duplikat (cross-run), dilewati.");
               counters.duplicates++;
               lastSuccessfulId = raw.messageId;
               continue;
             }
 
-            seenHashes.add(hash);
+            deduplicator.add(hash);
 
             const posting: JobPosting = {
               source:            "telegram",
@@ -343,6 +355,14 @@ async function main(): Promise<void> {
     log.info("orchestrator", "Tidak ada data accepted — CSV tidak dibuat.");
   }
 
+    // ── Flush deduplicator ───────────────────────────────────────────────────
+  try {
+    await deduplicator.flush();
+    log.info("orchestrator", "Deduplicator disimpan.", { totalHashes: deduplicator.size });
+  } catch (err) {
+    log.error("orchestrator", "Gagal simpan deduplicator.", err);
+  }
+  
   // ── Summary ──────────────────────────────────────────────────────────────
   const endTime  = new Date();
   const hasError = counters.failed > 0;
