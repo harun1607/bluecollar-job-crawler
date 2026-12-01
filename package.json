@@ -9,7 +9,8 @@
   "scripts": {
     "crawl": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
-    "generate-session": "tsx src/session-generator.ts"
+    "generate-session": "tsx src/session-generator.ts",
+    "validate": "npx tsx scripts/validate-extractor.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
