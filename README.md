@@ -59,7 +59,7 @@ docs/              learning path, kamus data, aturan crawling
 | Publikasi | `companies`, `job_categories`, `locations`, `benefits`, `job_posts`, `job_post_requirements`, `job_post_benefits`, `job_post_apply_channels` | Kurator di CMS |
 | Staging | `crawl_runs`, `raw_job_postings` | Crawler |
 
-- Kedua lapis tergambar di [ERD Loker Blue Collar v2 (FigJam)](https://www.figma.com/board/vc7BE8dqbrIgU2LdhXUpcR/ERD-Loker-Blue-Collar?node-id=8-517).
+- Kedua lapis tergambar di [ERD Loker Blue Collar v2 (FigJam)](https://www.figma.com/board/vc7BE8dqbrIgU2LdhXUpcR/ERD-Loker-Blue-Collar?node-id=8-517) dan di [docs/erd-loker-blue-collar-v2.drawio](docs/erd-loker-blue-collar-v2.drawio) (gambar: [PNG](docs/erd-loker-blue-collar-v2.png)). Versi draw.io dibuat dari `schema.sql`; kalau schema berubah, perbarui juga file ini.
 - Cara memindahkan data dari staging ke publikasi ada di [docs/data-dictionary.md](docs/data-dictionary.md#dari-staging-ke-publikasi).
 - `schema.sql` aman dijalankan ulang di database yang sudah ada.
 - Kalau ERD berubah, ubah `schema.sql` dan kamus data di pull request yang sama, dan diskusikan dulu dengan mentor.
