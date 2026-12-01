@@ -104,6 +104,21 @@ const SALARY_PERIOD_KEYWORDS: Record<SalaryPeriod, string[]> = {
   hour:  ["jam", "per jam", "hourly", "/jam"],
 };
 
+/**
+ * Cek apakah keyword ada dalam teks dengan word-boundary.
+ * Mencegah "cs" cocok di "akses", "ob" cocok di "obat", dll.
+ */
+function hasKeyword(text: string, keyword: string): boolean {
+  // Escape karakter regex dalam keyword
+  const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Gunakan word boundary \b untuk kata tunggal,
+  // atau spasi/awal-akhir untuk frasa multi-kata
+  const pattern = keyword.includes(" ")
+    ? `(?:^|\\s)${escaped}(?:\\s|$)`
+    : `\\b${escaped}\\b`;
+  return new RegExp(pattern, "i").test(text);
+}
+
 // ---------------------------------------------------------------------------
 // Regex patterns
 // ---------------------------------------------------------------------------
@@ -253,19 +268,29 @@ function extractCompanyName(text: string): string | null {
 function extractCategory(text: string): Category | null {
   const lower = text.toLowerCase();
 
-  // Cek dari kategori paling spesifik ke paling umum
+  // Hitung skor per kategori — ambil yang paling banyak match
+  const scores: Partial<Record<Category, number>> = {};
+
   const priority: Category[] = [
     "driver", "kurir", "gudang", "security", "kebersihan",
     "produksi", "retail", "fnb", "konstruksi", "teknisi",
   ];
 
   for (const cat of priority) {
+    let score = 0;
     for (const kw of CATEGORY_KEYWORDS[cat]) {
-      if (lower.includes(kw)) return cat;
+      if (hasKeyword(lower, kw)) score++;
     }
+    if (score > 0) scores[cat] = score;
   }
 
-  return null; // null = masuk review, bukan langsung rejected
+  if (Object.keys(scores).length === 0) return null;
+
+  // Ambil kategori dengan skor tertinggi
+  const best = (Object.entries(scores) as [Category, number][])
+    .sort((a, b) => b[1] - a[1])[0];
+
+  return best[0];
 }
 
 // ---------------------------------------------------------------------------
