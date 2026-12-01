@@ -158,7 +158,7 @@ function normalizeText(text: string): string {
 const TITLE_BLACKLIST = new Set([
   "lowongan", "kerja", "loker", "segera", "dicari", "dibutuhkan",
   "butuh", "rekrutmen", "open", "info", "pengumuman", "vacancy",
-  "hiring", "now","perusahaan", "!!!", "!!", "!",
+  "hiring", "now", "perusahaan", "!!!", "!!", "!",
 ]);
 
 function isTitleBlacklisted(title: string): boolean {
@@ -683,7 +683,7 @@ function extractApplyContact(text: string): string | null {
   const bareShortUrlMatch = text.match(
     /(?:^|\s)(?:bit\.ly|s\.id|tinyurl\.com|rb\.gy)\/[^\s<>"')\]]+/i
   );
-  if (shortUrlMatch) return shortUrlMatch[0].trim();
+  if (bareShortUrlMatch) return bareShortUrlMatch[0].trim();
 
   // 4. Nomor telepon dengan label
   const contactLabelRegex =
