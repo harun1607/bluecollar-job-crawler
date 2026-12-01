@@ -158,7 +158,7 @@ function normalizeText(text: string): string {
 const TITLE_BLACKLIST = new Set([
   "lowongan", "kerja", "loker", "segera", "dicari", "dibutuhkan",
   "butuh", "rekrutmen", "open", "info", "pengumuman", "vacancy",
-  "hiring", "now", "!!!", "!!", "!",
+  "hiring", "now","perusahaan", "!!!", "!!", "!",
 ]);
 
 function isTitleBlacklisted(title: string): boolean {
@@ -257,10 +257,11 @@ function cleanTitle(raw: string): string {
 // Company Name
 // ---------------------------------------------------------------------------
 
+// SESUDAH
 function extractCompanyName(text: string): string | null {
-  // Reset flag /g sebelum pakai — cegah state antar panggilan
-  EMAIL_REGEX.lastIndex = 0;
-  const textNoEmail = text.replace(EMAIL_REGEX, "");
+  // Buat regex baru tiap panggilan — hindari state /g dari const EMAIL_REGEX
+  const emailRegex = /[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/g;
+  const textNoEmail = text.replace(emailRegex, "");
 
   const labelMatch = textNoEmail.match(
     /(?:perusahaan|company|nama\s+perusahaan)\s*[:\-]\s*([^\n,;.]{3,60})/i
@@ -500,15 +501,26 @@ function isValidLocationCandidate(raw: string): boolean {
   return true;
 }
 
+// SESUDAH
 function cleanLocationRaw(raw: string): string {
-  return raw
+  let result = raw
     .replace(/\s*(?:dan\s+sekitar(?:nya)?|&\s*sekitar(?:nya)?|\barea\b|\braya\b)\s*$/i, "")
-    // Ambil bagian pertama sebelum "&", "+", "dan", "atau", "/", spasi + nama kota
     .split(/\s*[&+\/]\s*|\s+dan\s+|\s+atau\s+/i)[0]
     .replace(/^(?:proyek|lokasi\s+proyek|penempatan)\s*:\s*/i, "")
-    // Hapus trailing nama kota kedua: "Cikarang Bekasi" → "Cikarang"
-    // Jika hasil masih 2 kata dan keduanya kota, ambil yang pertama
     .trim();
+
+  const words = result.split(/\s+/);
+  if (words.length === 2) {
+    const secondWord = words[1].toLowerCase();
+    const secondIsCity = CANONICAL_CITIES.some((e) => e.name === secondWord);
+    const firstWord    = words[0].toLowerCase();
+    const firstIsCity  = CANONICAL_CITIES.some((e) => e.name === firstWord);
+    if (firstIsCity && secondIsCity) {
+      result = words[0];
+    }
+  }
+
+  return result;
 }
 
 function resolveCity(raw: string): string {
@@ -527,19 +539,11 @@ function extractLocationCity(text: string): string | null {
   const labelRegex =
     /(?:lokasi|penempatan|area|wilayah|domisili|kota)\s*[:\-]?\s*([^\n,;.]{3,60})/gi;
 
-   let labelMatch = labelRegex.exec(text);
+  let labelMatch = labelRegex.exec(text);
   while (labelMatch) {
     const raw = cleanLocationRaw(labelMatch[1].split(/[,;]/)[0]);
     if (isValidLocationCandidate(raw)) {
-      // Jika hasil masih 2 kata, coba resolveCity pada kata pertama dulu
-      const words = raw.split(/\s+/);
-      if (words.length === 2) {
-        const firstWord = words[0];
-        for (const entry of CANONICAL_CITIES) {
-          if (firstWord.toLowerCase() === entry.name) return entry.canonical;
-        }
-      }
-      return resolveCity(raw);  // ← baris ini tetap ada, hanya ditambah blok if di atasnya
+      return resolveCity(raw);
     }
     labelMatch = labelRegex.exec(text);
   }
@@ -674,6 +678,10 @@ function extractApplyContact(text: string): string | null {
   // 3. URL shortener (bit.ly, s.id, dll)
   const shortUrlMatch = text.match(
     /https?:\/\/(?:bit\.ly|s\.id|tinyurl\.com|rb\.gy|shorturl\.at)\/[^\s<>"')\]]+/i
+  );
+  // Tambah setelah cek shortUrlMatch — URL tanpa protokol (bit.ly/xxx, s.id/xxx)
+  const bareShortUrlMatch = text.match(
+    /(?:^|\s)(?:bit\.ly|s\.id|tinyurl\.com|rb\.gy)\/[^\s<>"')\]]+/i
   );
   if (shortUrlMatch) return shortUrlMatch[0].trim();
 
