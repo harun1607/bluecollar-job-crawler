@@ -197,7 +197,7 @@ function normalizeText(text: string): string {
 function extractJobTitle(text: string): string | null {
   const lower = text.toLowerCase();
 
-  // Cari label eksplisit dulu: "posisi: Driver", "dibutuhkan: Kurir"
+  // Cari label eksplisit dulu
   const labelPatterns = [
     /(?:posisi|jabatan|lowongan|dibutuhkan|dicari|vacancy|position)\s*[:\-]?\s*([^\n,;.]{2,60})/i,
     /(?:kami\s+)?(?:membuka|membutuhkan)\s+(?:lowongan\s+)?(?:untuk\s+)?(?:posisi\s+)?([^\n,;.]{2,60})/i,
@@ -206,23 +206,26 @@ function extractJobTitle(text: string): string | null {
   for (const pattern of labelPatterns) {
     const match = text.match(pattern);
     if (match) {
-      const candidate = match[1].trim();
-      // Pastikan bukan kalimat panjang yang tidak relevan
-      if (candidate.length <= 60 && candidate.split(" ").length <= 8) {
-        return cleanTitle(candidate);
-      }
+      const candidate = cleanTitle(match[1].trim());
+      if (isTitleValid(candidate)) return candidate;
     }
   }
 
-  // Fallback: cari keyword posisi yang muncul di teks
-  for (const [category, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
-    if (category === "lainnya") continue;
-    for (const kw of keywords) {
-      if (lower.includes(kw)) {
-        // Cari kw dalam teks asli untuk preserve kapitalisasi
-        const idx = lower.indexOf(kw);
-        const raw = text.slice(idx, idx + kw.length + 20).split(/[\n,;.]/)[0];
-        return cleanTitle(raw);
+  // Fallback: cari keyword posisi yang muncul di awal baris
+  const lines = text.split("\n").map((l) => l.trim()).filter((l) => l.length > 0);
+
+  for (const line of lines) {
+    const lineLower = line.toLowerCase();
+    for (const [category, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
+      if (category === "lainnya") continue;
+      for (const kw of keywords) {
+        // Hanya ambil jika keyword muncul di awal baris (lebih presisi)
+        if (lineLower.startsWith(kw) || hasKeyword(lineLower, kw)) {
+          const candidate = cleanTitle(line.split(/[,;|(]/)[0]);
+          if (isTitleValid(candidate) && candidate.length <= 60) {
+            return candidate;
+          }
+        }
       }
     }
   }
@@ -230,10 +233,26 @@ function extractJobTitle(text: string): string | null {
   return null;
 }
 
+/** Validasi apakah title hasil ekstraksi masuk akal. */
+function isTitleValid(title: string | null): boolean {
+  if (!title) return false;
+  // Minimal 3 karakter
+  if (title.length < 3) return false;
+  // Bukan hanya angka atau simbol
+  if (/^[\d\s\W]+$/.test(title)) return false;
+  // Tidak terlalu panjang (lebih dari 8 kata kemungkinan kalimat, bukan title)
+  if (title.split(/\s+/).length > 8) return false;
+  return true;
+}
+
 function cleanTitle(raw: string): string {
   return raw
-    .replace(/^[-:\s*•]+/, "")
-    .replace(/[-:\s*•]+$/, "")
+    // Hapus prefix simbol, emoji, angka di awal
+    .replace(/^[\s\-:*•#🔴🟢✅❌📢📣\d.]+/, "")
+    // Hapus suffix simbol
+    .replace(/[\s\-:*•#]+$/, "")
+    // Normalisasi spasi
+    .replace(/\s+/g, " ")
     .trim()
     // Kapitalisasi kata pertama
     .replace(/^\w/, (c) => c.toUpperCase());
@@ -244,21 +263,35 @@ function cleanTitle(raw: string): string {
 // ---------------------------------------------------------------------------
 
 function extractCompanyName(text: string): string | null {
-  // Cari PT / CV / UD diikuti nama
-  const matches = [...text.matchAll(COMPANY_LABEL_REGEX)];
-  if (matches.length > 0) {
-    return matches[0][0].trim();
-  }
-
-  // Cari label "perusahaan: ..." atau "company: ..."
+  // Cari label "perusahaan: ..." atau "company: ..." dulu
   const labelMatch = text.match(
     /(?:perusahaan|company|nama\s+perusahaan)\s*[:\-]\s*([^\n,;.]{3,60})/i
   );
   if (labelMatch) {
-    return labelMatch[1].trim();
+    const candidate = labelMatch[1].trim();
+    if (candidate.length >= 3) return normalizeCompanyName(candidate);
+  }
+
+  // Cari PT / CV / UD diikuti nama
+  const entityMatch = text.match(
+    /\b((?:pt|cv|ud)\.?\s+[A-Za-z][^\n,;.]{2,50})/i
+  );
+  if (entityMatch) {
+    return normalizeCompanyName(entityMatch[1]);
   }
 
   return null;
+}
+
+function normalizeCompanyName(raw: string): string {
+  return raw
+    .replace(/^[\s\-:*•]+/, "")
+    .replace(/[\s\-:*•]+$/, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    // Title case
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .slice(0, 150);
 }
 
 // ---------------------------------------------------------------------------
