@@ -163,11 +163,9 @@ const TITLE_BLACKLIST = new Set([
 
 function isTitleBlacklisted(title: string): boolean {
   const words = title.toLowerCase().trim().split(/\s+/);
-  // Blacklist jika SEMUA kata adalah kata preamble
   if (words.every((w) => TITLE_BLACKLIST.has(w.replace(/[!?.,]/g, "")))) return true;
-  // Blacklist jika lebih dari 5 kata DAN mengandung kata preamble di awal
   const firstWord = words[0]?.replace(/[!?.,]/g, "") ?? "";
-  if (words.length > 5 && TITLE_BLACKLIST.has(firstWord)) return true;
+  if (words.length > 3 && TITLE_BLACKLIST.has(firstWord)) return true;
   return false;
 }
 
@@ -675,11 +673,12 @@ function extractApplyContact(text: string): string | null {
   const waMatch = text.match(/https?:\/\/(?:wa\.me|api\.whatsapp\.com)\/[^\s<>"')\]]+/i);
   if (waMatch) return waMatch[0].trim();
 
-  // 3. URL shortener (bit.ly, s.id, dll)
+    // 3. URL shortener (bit.ly, s.id, dll) — dengan atau tanpa protokol
   const shortUrlMatch = text.match(
     /https?:\/\/(?:bit\.ly|s\.id|tinyurl\.com|rb\.gy|shorturl\.at)\/[^\s<>"')\]]+/i
   );
-  // Tambah setelah cek shortUrlMatch — URL tanpa protokol (bit.ly/xxx, s.id/xxx)
+  if (shortUrlMatch) return shortUrlMatch[0].trim();
+
   const bareShortUrlMatch = text.match(
     /(?:^|\s)(?:bit\.ly|s\.id|tinyurl\.com|rb\.gy)\/[^\s<>"')\]]+/i
   );
