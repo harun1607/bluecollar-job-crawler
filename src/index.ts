@@ -345,7 +345,7 @@ async function main(): Promise<void> {
           processedSinceSave = 0;
           msgLog.debug("orchestrator", `Checkpoint berkala disimpan: ${lastSuccessfulId}`);
         } catch (cpErr) {
-          msgLog.warn("orchestrator", "Gagal simpan checkpoint berkala.", cpErr);
+          msgLog.error("orchestrator", "Gagal simpan checkpoint berkala.", cpErr);
           // Lanjut — checkpoint akhir channel tetap akan dicoba
         }
       }

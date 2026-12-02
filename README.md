@@ -33,14 +33,29 @@ Selama belum ada crawler yang terdaftar di `src/index.ts`, hasilnya masih kosong
 
 ```
 src/
-  job-posting.ts   tipe JobPosting dan urutan kolom (kontrak data, sama dengan raw_job_postings)
-  csv.ts           penulis CSV (opsional)
-  index.ts         menjalankan semua crawler dan menyimpan hasilnya
-  sources/         satu file per sumber (instagram.ts, telegram.ts, ...)
-db/schema.sql      tabel PostgreSQL: lapis publikasi (ERD) dan lapis staging (lihat bagian Desain data)
-data/sample/       contoh CSV (data fiktif)
-data/output/       hasil crawling, tidak di-commit
-docs/              learning path, kamus data, aturan crawling
+  job-posting.ts      tipe JobPosting dan urutan kolom
+  config.ts           semua konfigurasi dari env
+  extractor.ts        rule-based extractor (title, kategori, lokasi, gaji, kontak)
+  deduplicator.ts     deduplikasi cross-run berbasis file JSON
+  csv.ts              penulis CSV (opsional)
+  index.ts            orchestrator utama
+  checkpoint.ts       checkpoint per channel (recovery antar run)
+  normalizer.ts       normalisasi hasil ekstraksi
+  validator.ts        validasi kelengkapan field
+  ocr/
+    ocr-service.ts    Tesseract OCR dengan confidence filter dan cleaning
+    ocr-types.ts      tipe hasil OCR
+  media/
+    media-validator.ts  cek tipe dan ukuran file media
+    text-combiner.ts    gabung teks Telegram + OCR dengan deteksi duplikat
+scripts/
+  samples.ts           50 sampel berlabel untuk validasi extractor
+  validate-extractor.ts  script validasi akurasi per field
+db/schema.sql          tabel PostgreSQL: staging dan publikasi
+data/sample/           contoh CSV (data fiktif)
+data/output/           hasil crawling, tidak di-commit
+data/dedupe-hashes.json  hash deduplikasi cross-run, tidak di-commit
+docs/                  PRD, SLS, kamus data, aturan crawling, development log
 ```
 
 ## Cara kerja tim
@@ -63,3 +78,14 @@ docs/              learning path, kamus data, aturan crawling
 - Cara memindahkan data dari staging ke publikasi ada di [docs/data-dictionary.md](docs/data-dictionary.md#dari-staging-ke-publikasi).
 - `schema.sql` aman dijalankan ulang di database yang sudah ada.
 - Kalau ERD berubah, ubah `schema.sql` dan kamus data di pull request yang sama, dan diskusikan dulu dengan mentor.
+
+## Menjalankan
+
+Butuh Node.js 22 atau lebih baru.
+
+```bash
+npm install
+npm run typecheck        # cek tipe TypeScript
+npm run crawl            # jalankan semua crawler
+npm run validate         # uji akurasi extractor terhadap sampel berlabel
+```
