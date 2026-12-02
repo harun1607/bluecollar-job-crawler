@@ -1,8 +1,8 @@
 node_modules/
 dist/
 .env
-data/output/
-data/raw/
+#data/output/
+#data/raw/
 *.log
 channels.json
 data/checkpoint.json

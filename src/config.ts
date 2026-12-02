@@ -28,8 +28,8 @@ export interface AppConfig {
     session: string;
   };
   channels: TelegramChannel[];
-  crawler: {
-    /** Jumlah pesan per batch per channel. */
+    crawler: {
+    /** Jumlah pesan per batch per request ke Telegram API. */
     batchSize: number;
     /** Jeda antar request dalam milidetik. */
     requestDelayMs: number;
@@ -37,6 +37,17 @@ export interface AppConfig {
     maxRetries: number;
     /** Base delay exponential backoff dalam milidetik. */
     retryBaseDelayMs: number;
+    /**
+     * Maksimum pesan yang diambil per channel per run.
+     * 0 = tanpa batas (default produksi).
+     */
+    maxMessagesPerChannel: number;
+    /**
+     * Urutan pengambilan pesan.
+     * "oldest" = dari checkpoint ke atas (aman untuk produksi).
+     * "latest" = N pesan terbaru saja (untuk sampling/test).
+     */
+    fetchOrder: "oldest" | "latest";
   };
   storage: {
     /** Path direktori output CSV. */
@@ -161,11 +172,17 @@ export async function loadConfig(): Promise<AppConfig> {
       session:  requireEnv("TELEGRAM_SESSION"),
     },
     channels,
-    crawler: {
-      batchSize:        optionalEnvInt("CRAWLER_BATCH_SIZE",           5),
-      requestDelayMs:   optionalEnvInt("CRAWLER_REQUEST_DELAY_MS",    1500),
-      maxRetries:       optionalEnvInt("CRAWLER_MAX_RETRIES",            3),
-      retryBaseDelayMs: optionalEnvInt("CRAWLER_RETRY_BASE_DELAY_MS", 2000),
+        crawler: {
+      batchSize:             optionalEnvInt("CRAWLER_BATCH_SIZE",             5),
+      requestDelayMs:        optionalEnvInt("CRAWLER_REQUEST_DELAY_MS",    1500),
+      maxRetries:            optionalEnvInt("CRAWLER_MAX_RETRIES",             3),
+      retryBaseDelayMs:      optionalEnvInt("CRAWLER_RETRY_BASE_DELAY_MS", 2000),
+      maxMessagesPerChannel: optionalEnvInt("CRAWLER_MAX_MESSAGES_PER_CHANNEL", 0),
+      fetchOrder: ((): "oldest" | "latest" => {
+        const val = process.env.CRAWLER_FETCH_ORDER?.trim().toLowerCase();
+        if (val === "latest") return "latest";
+        return "oldest";
+      })(),
     },
     storage: {
       csvOutputDir:   process.env.CSV_OUTPUT_DIR   ?? "data/output",
