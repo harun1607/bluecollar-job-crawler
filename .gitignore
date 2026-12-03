@@ -1,8 +1,8 @@
 node_modules/
 dist/
 .env
-#data/output/
-#data/raw/
+data/output/
+data/raw/
 *.log
 channels.json
 data/checkpoint.json
@@ -11,3 +11,6 @@ logs/
 data/
 # Model OCR Tesseract — file besar, bukan source code
 *.traineddata
+logs/
+scripts/
+.env.test
