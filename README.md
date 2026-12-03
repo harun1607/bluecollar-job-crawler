@@ -88,4 +88,5 @@ npm install
 npm run typecheck        # cek tipe TypeScript
 npm run crawl            # jalankan semua crawler
 npm run validate         # uji akurasi extractor terhadap sampel berlabel
+node clean-csv.js <file-input.csv> [file-output.csv] #untuk merubah file csv asli ke bentuk yang sudah di rubah menjadi data jadi
 ```

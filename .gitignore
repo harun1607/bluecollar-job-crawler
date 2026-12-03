@@ -3,12 +3,15 @@ dist/
 .env
 data/output/
 data/raw/
+data/media/
+data/output-test/
 *.log
 channels.json
 data/checkpoint.json
+data/checkpoint-test.json
+data/dedupe-hashes.json
 channels.example.json
 logs/
-data/
 # Model OCR Tesseract — file besar, bukan source code
 *.traineddata
 logs/
