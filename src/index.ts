@@ -1,5 +1,5 @@
-/**
- * Orchestrator utama — entry point crawler.
+﻿/**
+ * Orchestrator utama â€” entry point crawler.
  * Menyatukan semua modul: config, logger, checkpoint,
  * collector, extractor, normalizer, validator, dan CSV writer.
  *
@@ -18,7 +18,7 @@ import { dedupeHash }          from "./job-posting.ts";
 import type { JobPosting }     from "./job-posting.ts";
 import type { ExecutionSummary } from "./logger.ts";
 import "dotenv/config"; //untuk mengambil env
-import { MediaDownloader }   from "./media/media-downloader.ts"; 
+import { MediaDownloader }   from "./media/media-downloader.ts";
 import { validateMediaFile } from "./media/media-validator.ts";
 import { runOcr, skipOcr }  from "./ocr/ocr-service.ts";
 import { combineTexts }      from "./media/text-combiner.ts";
@@ -26,7 +26,7 @@ import { TelegramClient } from "telegram";
 import { Deduplicator } from "./deduplicator.ts";
 
 // ---------------------------------------------------------------------------
-// Lock — cegah dua proses jalan bersamaan
+// Lock â€” cegah dua proses jalan bersamaan
 // ---------------------------------------------------------------------------
 
 import { open, unlink } from "node:fs/promises";
@@ -62,7 +62,7 @@ async function releaseLock(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
-  // ── Lock ────────────────────────────────────────────────────────────────
+  // â”€â”€ Lock â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const locked = await acquireLock();
   if (!locked) {
     console.error(
@@ -76,7 +76,7 @@ async function main(): Promise<void> {
   const cleanup = async () => {
     await releaseLock();
   };
-    // "exit" harus synchronous — gunakan fs.unlinkSync
+    // "exit" harus synchronous â€” gunakan fs.unlinkSync
   process.on("exit", () => {
     try {
       const { unlinkSync } = require("node:fs");
@@ -88,7 +88,7 @@ async function main(): Promise<void> {
 
   const startTime = new Date();
 
-  // ── Config ──────────────────────────────────────────────────────────────
+  // â”€â”€ Config â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   let config;
   try {
     config = await loadConfig();
@@ -98,7 +98,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // ── Logger ──────────────────────────────────────────────────────────────
+  // â”€â”€ Logger â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const log = createLogger({
     logFile:  `logs/crawler-${startTime.toISOString().slice(0, 10)}.log`,
     minLevel: (process.env.LOG_LEVEL as "DEBUG" | "INFO" | undefined) ?? "INFO",
@@ -109,7 +109,7 @@ async function main(): Promise<void> {
     totalChannels:  config.channels.length,
   });
 
-  // ── Checkpoint ──────────────────────────────────────────────────────────
+  // â”€â”€ Checkpoint â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const checkpoint = new CheckpointManager(config.storage.checkpointFile);
   try {
     await checkpoint.load();
@@ -120,7 +120,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-    // ── Deduplicator ────────────────────────────────────────────────────────
+    // â”€â”€ Deduplicator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const deduplicator = new Deduplicator(
     process.env.DEDUPE_FILE ?? "data/dedupe-hashes.json"
   );
@@ -133,7 +133,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // ── Telegram Collector ──────────────────────────────────────────────────
+  // â”€â”€ Telegram Collector â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const collector = new TelegramCollector(config, checkpoint, log);
   try {
     await collector.connect();
@@ -146,7 +146,7 @@ async function main(): Promise<void> {
   (collector as unknown as { client: TelegramClient }).client!
   );
 
-  // ── Counters ─────────────────────────────────────────────────────────────
+  // â”€â”€ Counters â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const counters = {
     channelsProcessed: 0,
     messagesRetrieved: 0,
@@ -158,11 +158,11 @@ async function main(): Promise<void> {
     failed:            0,
   };
 
-  
+
   // Tampung hasil accepted untuk ditulis ke CSV
   const acceptedRows: JobPosting[] = [];
 
-  // ── Per-channel processing ───────────────────────────────────────────────
+  // â”€â”€ Per-channel processing â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const activeChannels = config.channels.filter((c) => c.active);
 
   for (const channel of activeChannels) {
@@ -190,7 +190,7 @@ async function main(): Promise<void> {
       continue;
     }
 
-    // Proses pesan satu per satu — urut dari terlama ke terbaru
+    // Proses pesan satu per satu â€” urut dari terlama ke terbaru
     let lastSuccessfulId = checkpoint.getLastMessageId(channel.username);
     let processedSinceSave = 0;
 
@@ -198,10 +198,10 @@ async function main(): Promise<void> {
       const msgLog = chLog.forMessage(raw.messageId);
 
       try {
-        // ── Ambil teks Telegram ───────────────────────────────────────────
+        // â”€â”€ Ambil teks Telegram â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         const telegramText = raw.fullText ?? raw.text ?? raw.caption ?? null;
 
-        // ── OCR jika ada media gambar ─────────────────────────────────────
+        // â”€â”€ OCR jika ada media gambar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         let ocrText: string | null = null;
 
         if (raw.mediaType === "photo" || raw.mediaType === "document") {
@@ -234,7 +234,7 @@ async function main(): Promise<void> {
           }
         }
 
-        // ── Gabungkan teks Telegram + OCR ─────────────────────────────────
+        // â”€â”€ Gabungkan teks Telegram + OCR â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         const combined = combineTexts(telegramText, ocrText);
 
         if (!combined) {
@@ -245,13 +245,13 @@ async function main(): Promise<void> {
 
         const text = combined.text;
 
-        // ── Extract ───────────────────────────────────────────────────────
+        // â”€â”€ Extract â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         const extracted = extractJobInfo(text);
 
-        // ── Normalize ─────────────────────────────────────────────────────
+        // â”€â”€ Normalize â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         const normalized = normalizeJob(extracted, text);
 
-        // ── Validate ──────────────────────────────────────────────────────
+        // â”€â”€ Validate â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         const validation = validateJob(normalized, text);
 
         counters.messagesProcessed++;
@@ -262,7 +262,7 @@ async function main(): Promise<void> {
           reasons:  validation.reasons,
         });
 
-          // ── Deduplikasi ───────────────────────────────────────────────────
+          // â”€â”€ Deduplikasi â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         if (validation.status === "accepted") {
           if (!normalized.jobTitle || !normalized.category) {
             validation.status = "review" as typeof validation.status;
@@ -330,12 +330,12 @@ async function main(): Promise<void> {
           "Gagal memproses pesan. Checkpoint tidak maju.",
           err
         );
-        // Tetap majukan — pesan yang error tidak perlu diulang
+        // Tetap majukan â€” pesan yang error tidak perlu diulang
         lastSuccessfulId   = raw.messageId;
         processedSinceSave++;
       }
 
-       // ── Simpan checkpoint berkala ───────────────────────────────────────
+       // â”€â”€ Simpan checkpoint berkala â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
       if (
         processedSinceSave >= CHECKPOINT_SAVE_INTERVAL &&
         lastSuccessfulId > checkpoint.getLastMessageId(channel.username)
@@ -346,7 +346,7 @@ async function main(): Promise<void> {
           msgLog.debug("orchestrator", `Checkpoint berkala disimpan: ${lastSuccessfulId}`);
         } catch (cpErr) {
           msgLog.error("orchestrator", "Gagal simpan checkpoint berkala.", cpErr);
-          // Lanjut — checkpoint akhir channel tetap akan dicoba
+          // Lanjut â€” checkpoint akhir channel tetap akan dicoba
         }
       }
     } // end for rawMessages
@@ -358,15 +358,15 @@ async function main(): Promise<void> {
         chLog.info("orchestrator", `Checkpoint disimpan: ${lastSuccessfulId}`);
       } catch (err) {
         chLog.error("orchestrator", "Gagal simpan checkpoint.", err);
-        // Data tetap ditulis ke CSV — hanya checkpoint yang gagal
+        // Data tetap ditulis ke CSV â€” hanya checkpoint yang gagal
       }
     }
   } // end for activeChannels
 
-  // ── Disconnect Telegram ──────────────────────────────────────────────────
+  // â”€â”€ Disconnect Telegram â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   await collector.disconnect();
 
-  // ── Tulis CSV ────────────────────────────────────────────────────────────
+  // â”€â”€ Tulis CSV â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   if (acceptedRows.length > 0) {
     const date      = startTime.toISOString().slice(0, 10).replace(/-/g, "");
     const outputPath = `${config.storage.csvOutputDir}/jobs-${date}.csv`;
@@ -380,18 +380,18 @@ async function main(): Promise<void> {
       log.error("orchestrator", "Gagal tulis CSV.", err);
     }
   } else {
-    log.info("orchestrator", "Tidak ada data accepted — CSV tidak dibuat.");
+    log.info("orchestrator", "Tidak ada data accepted â€” CSV tidak dibuat.");
   }
 
-    // ── Flush deduplicator ───────────────────────────────────────────────────
+    // â”€â”€ Flush deduplicator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   try {
     await deduplicator.flush();
     log.info("orchestrator", "Deduplicator disimpan.", { totalHashes: deduplicator.size });
   } catch (err) {
     log.error("orchestrator", "Gagal simpan deduplicator.", err);
   }
-  
-  // ── Summary ──────────────────────────────────────────────────────────────
+
+  // â”€â”€ Summary â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const endTime  = new Date();
   const hasError = counters.failed > 0;
 
@@ -413,7 +413,7 @@ async function main(): Promise<void> {
   log.summary(summary);
 
   // Print ringkasan ke console agar mudah dibaca
-  console.log("\n── Ringkasan Eksekusi ──────────────────────────────");
+  console.log("\nâ”€â”€ Ringkasan Eksekusi â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€");
   console.log(`  Channel diproses : ${counters.channelsProcessed}`);
   console.log(`  Pesan ditemukan  : ${counters.messagesRetrieved}`);
   console.log(`  Pesan diproses   : ${counters.messagesProcessed}`);
@@ -424,13 +424,13 @@ async function main(): Promise<void> {
   console.log(`  Gagal            : ${counters.failed}`);
   console.log(`  Status           : ${summary.status}`);
   console.log(`  Durasi           : ${endTime.getTime() - startTime.getTime()}ms`);
-  console.log("────────────────────────────────────────────────────\n");
+  console.log("â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€\n");
 
   await releaseLock();
   process.exit(hasError ? 1 : 0);
 }
 
-// ── Run ─────────────────────────────────────────────────────────────────────
+// â”€â”€ Run â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 main().catch(async (err) => {
   console.error("[orchestrator] Error tidak tertangani:", err);
   await releaseLock();

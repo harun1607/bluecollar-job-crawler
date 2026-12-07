@@ -1,6 +1,6 @@
-/**
+﻿/**
  * Script validasi akurasi extractor terhadap sampel berlabel.
- * 
+ *
  * Jalankan: npx tsx scripts/validate-extractor.ts
  * Output  : ringkasan akurasi per field + daftar sampel yang gagal
  */
@@ -167,16 +167,16 @@ function runValidation(): ValidationReport {
 // ---------------------------------------------------------------------------
 
 function printReport(report: ValidationReport): void {
-  console.log("\n══════════════════════════════════════════════════");
+  console.log("\nâ•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•");
   console.log("  Laporan Validasi Extractor");
-  console.log("══════════════════════════════════════════════════\n");
+  console.log("â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•\n");
 
   console.log("Akurasi per field:");
   for (const [field, result] of Object.entries(report.fields)) {
     if (result.total === 0) continue;
     const pct = ((result.correct / result.total) * 100).toFixed(1);
-    const bar = "█".repeat(Math.round(result.correct / result.total * 20))
-              + "░".repeat(20 - Math.round(result.correct / result.total * 20));
+    const bar = "â–ˆ".repeat(Math.round(result.correct / result.total * 20))
+              + "â–‘".repeat(20 - Math.round(result.correct / result.total * 20));
     console.log(`  ${field.padEnd(16)} [${bar}] ${pct}% (${result.correct}/${result.total})`);
   }
 
@@ -184,7 +184,7 @@ function printReport(report: ValidationReport): void {
   console.log(`\nOverall accuracy : ${overallPct}% (${report.overall.correct}/${report.overall.total} checks)`);
 
   if (report.failures.length > 0) {
-    console.log(`\n── Kegagalan (${report.failures.length} total) ──────────────────────`);
+    console.log(`\nâ”€â”€ Kegagalan (${report.failures.length} total) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€`);
     for (const f of report.failures) {
       console.log(`\n  [#${f.id}] field: ${f.field}`);
       console.log(`    expected : ${JSON.stringify(f.expected)}`);
@@ -193,7 +193,7 @@ function printReport(report: ValidationReport): void {
     }
   }
 
-  console.log("\n══════════════════════════════════════════════════\n");
+  console.log("\nâ•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -206,9 +206,9 @@ printReport(report);
 // Exit 1 jika overall accuracy di bawah 70%
 const overallPct = report.overall.correct / report.overall.total;
 if (overallPct < 0.7) {
-  console.error("❌ Accuracy di bawah 70% — perlu perbaikan extractor.");
+  console.error("âŒ Accuracy di bawah 70% â€” perlu perbaikan extractor.");
   process.exit(1);
 } else {
-  console.log("✅ Accuracy memenuhi threshold minimum (≥70%).");
+  console.log("âœ… Accuracy memenuhi threshold minimum (â‰¥70%).");
   process.exit(0);
 }

@@ -1,4 +1,4 @@
-# Rencana Perbaikan Crawler dan Implementasi OCR
+﻿# Rencana Perbaikan Crawler dan Implementasi OCR
 
 **Proyek:** `bluecollar-job-crawler`\
 **Dokumen:** Rencana Perbaikan dan Pengembangan OCR\
@@ -95,46 +95,46 @@ akurat.
   Area                    Kondisi yang ditemukan  Prioritas
   ----------------------- ----------------------- -----------------------
   Pengambilan pesan       Sudah menghasilkan data Rendah
-  Telegram                dan menyimpan teks asli 
+  Telegram                dan menyimpan teks asli
 
   `title` dan posisi      Beberapa nilai berisi   Sangat tinggi
-                          kata seperti "Yang      
-                          Dilamar", "SEGERA!",    
-                          atau potongan kalimat   
+                          kata seperti "Yang
+                          Dilamar", "SEGERA!",
+                          atau potongan kalimat
 
   `company_name`          Sering berisi instruksi Sangat tinggi
-                          pengiriman CV atau      
-                          potongan isi pesan      
+                          pengiriman CV atau
+                          potongan isi pesan
 
   `category`              Beberapa posisi masuk   Tinggi
-                          ke kategori yang tidak  
-                          sesuai                  
+                          ke kategori yang tidak
+                          sesuai
 
   Lokasi                  Nama gedung, merek, dan Tinggi
-                          frasa umum kadang       
-                          dianggap sebagai kota   
+                          frasa umum kadang
+                          dianggap sebagai kota
 
   Gaji                    Gaji pokok dan bonus    Menengah
-                          belum selalu dibedakan  
+                          belum selalu dibedakan
 
   Kontak                  Sebagian pesan tidak    Menengah
-                          memiliki kontak yang    
-                          dapat diekstrak         
+                          memiliki kontak yang
+                          dapat diekstrak
 
   OCR                     Belum tersedia,         Sangat tinggi
-                          sehingga teks dalam     
-                          gambar belum diproses   
+                          sehingga teks dalam
+                          gambar belum diproses
 
   Deduplication           Hash tidak menunjukkan  Menengah
-                          duplikasi persis pada   
-                          sampel, tetapi belum    
-                          menjamin deduplikasi    
-                          semantik                
+                          duplikasi persis pada
+                          sampel, tetapi belum
+                          menjamin deduplikasi
+                          semantik
 
   Checkpoint dan output   Perlu pemeriksaan agar  Tinggi
-                          pesan gagal tidak       
-                          terlewati dan file      
-                          harian tidak tertimpa   
+                          pesan gagal tidak
+                          terlewati dan file
+                          harian tidak tertimpa
   -----------------------------------------------------------------------
 
 Prioritas ditentukan berdasarkan dampak terhadap kelengkapan dan
@@ -492,14 +492,14 @@ utama.
   Status                  Kriteria umum           Tindakan
   ----------------------- ----------------------- -----------------------
   `accepted`              Teridentifikasi sebagai Masuk ke output utama
-                          lowongan dan field      
-                          penting cukup masuk     
-                          akal                    
+                          lowongan dan field
+                          penting cukup masuk
+                          akal
 
   `review`                Kemungkinan lowongan,   Disimpan untuk
                           tetapi ada field        pemeriksaan
-                          penting yang meragukan  
-                          atau OCR kurang jelas   
+                          penting yang meragukan
+                          atau OCR kurang jelas
 
   `rejected`              Bukan lowongan atau     Tidak masuk ke output
                           tidak memenuhi ruang    utama, tetapi alasan
@@ -704,26 +704,26 @@ sudah ada.
 
 ``` text
 src/
-├── sources/
-│   └── telegram.ts
-├── media/
-│   ├── media-downloader.ts
-│   ├── media-validator.ts
-│   └── image-preprocessor.ts
-├── ocr/
-│   ├── ocr-service.ts
-│   └── ocr-types.ts
-├── extraction/
-│   ├── text-combiner.ts
-│   ├── job-detector.ts
-│   ├── position-extractor.ts
-│   ├── company-extractor.ts
-│   ├── category-classifier.ts
-│   ├── location-extractor.ts
-│   └── salary-extractor.ts
-├── validation/
-│   └── ...
-└── index.ts
+â”œâ”€â”€ sources/
+â”‚   â””â”€â”€ telegram.ts
+â”œâ”€â”€ media/
+â”‚   â”œâ”€â”€ media-downloader.ts
+â”‚   â”œâ”€â”€ media-validator.ts
+â”‚   â””â”€â”€ image-preprocessor.ts
+â”œâ”€â”€ ocr/
+â”‚   â”œâ”€â”€ ocr-service.ts
+â”‚   â””â”€â”€ ocr-types.ts
+â”œâ”€â”€ extraction/
+â”‚   â”œâ”€â”€ text-combiner.ts
+â”‚   â”œâ”€â”€ job-detector.ts
+â”‚   â”œâ”€â”€ position-extractor.ts
+â”‚   â”œâ”€â”€ company-extractor.ts
+â”‚   â”œâ”€â”€ category-classifier.ts
+â”‚   â”œâ”€â”€ location-extractor.ts
+â”‚   â””â”€â”€ salary-extractor.ts
+â”œâ”€â”€ validation/
+â”‚   â””â”€â”€ ...
+â””â”€â”€ index.ts
 ```
 
 Tanggung jawab modul:
