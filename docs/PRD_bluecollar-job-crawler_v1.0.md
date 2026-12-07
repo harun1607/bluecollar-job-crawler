@@ -1,4 +1,4 @@
-# Product Requirements Document (PRD)
+﻿# Product Requirements Document (PRD)
 
 ## bluecollar-job-crawler
 
@@ -162,77 +162,77 @@ Prioritas menggunakan MoSCoW.
   ID                Fitur             Deskripsi          Prioritas
   ----------------- ----------------- ------------------ -----------------
   P-001             Telegram source   Daftar sumber dan  Must
-                    management        status aktif.      
+                    management        status aktif.
 
   P-002             Telegram          Mengambil pesan    Must
-                    collector         dari sumber yang   
-                                      dapat diakses.     
+                    collector         dari sumber yang
+                                      dapat diakses.
 
   P-003             Incremental       Pesan baru         Must
-                    crawling          berdasarkan        
-                                      checkpoint per     
-                                      sumber.            
+                    crawling          berdasarkan
+                                      checkpoint per
+                                      sumber.
 
   P-004             Raw storage       Menyimpan pesan    Must
-                                      asli dan metadata. 
+                                      asli dan metadata.
 
   P-005             Rule extraction   Mengekstrak field  Must
-                                      lowongan           
-                                      berdasarkan        
-                                      aturan.            
+                                      lowongan
+                                      berdasarkan
+                                      aturan.
 
   P-006             Normalization     Menyesuaikan       Must
-                                      format internal    
-                                      dan enum           
-                                      perusahaan.        
+                                      format internal
+                                      dan enum
+                                      perusahaan.
 
   P-007             Validation        Memeriksa tipe,    Must
-                                      format, dan        
-                                      kelengkapan.       
+                                      format, dan
+                                      kelengkapan.
 
   P-008             Review            Memisahkan data    Must
-                    classification    incomplete untuk   
-                                      review.            
+                    classification    incomplete untuk
+                                      review.
 
   P-009             Rejection         Memisahkan pesan   Must
-                    classification    tidak relevan.     
+                    classification    tidak relevan.
 
   P-010             Deduplication     Mencegah duplikasi Must
-                                      pesan dan          
-                                      mengidentifikasi   
-                                      kandidat lowongan  
-                                      duplikat.          
+                                      pesan dan
+                                      mengidentifikasi
+                                      kandidat lowongan
+                                      duplikat.
 
   P-011             CMS adapter       Mengirim data      Must, bergantung
                                       melalui kontrak    konfirmasi API
-                                      API yang           
-                                      disetujui.         
+                                      API yang
+                                      disetujui.
 
   P-012             CSV export        Menghasilkan file  Must
-                                      CSV.               
+                                      CSV.
 
   P-013             Cron scheduler    Menjalankan        Must
-                                      crawler otomatis.  
+                                      crawler otomatis.
 
   P-014             Logging           Mencatat ringkasan Must
-                                      proses dan error.  
+                                      proses dan error.
 
   P-015             Retry and         Menangani          Must
-                    recovery          kegagalan tanpa    
-                                      mengulang semua    
-                                      tahap.             
+                    recovery          kegagalan tanpa
+                                      mengulang semua
+                                      tahap.
 
   P-016             Manual execution  Menjalankan        Should
-                                      crawler manual     
-                                      melalui mekanisme  
-                                      backend.           
+                                      crawler manual
+                                      melalui mekanisme
+                                      backend.
 
   P-017             Media             Membaca isi file   Won't for v1
-                    OCR/document      media.             
-                    parsing                              
+                    OCR/document      media.
+                    parsing
 
   P-018             Web dashboard     Antarmuka visual   Won't for v1
-                                      operasional.       
+                                      operasional.
   ------------------------------------------------------------------------
 
 ## 10. Data Produk dan Integrasi ERD
