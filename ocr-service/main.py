@@ -29,6 +29,7 @@ log = logging.getLogger("ocr-service")
 
 PADDLE_LANG = os.environ.get("PADDLE_LANG", "id")
 ENABLE_MKLDNN = os.environ.get("PADDLE_ENABLE_MKLDNN", "0") == "1"
+MODEL_PROFILE = os.environ.get("PADDLE_MODEL_PROFILE", "light")
 MAX_UPLOAD_BYTES = int(os.environ.get("OCR_MAX_UPLOAD_BYTES", str(10 * 1024 * 1024)))
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
@@ -40,14 +41,21 @@ predict_lock = threading.Lock()
 async def lifespan(_: FastAPI):
     from paddleocr import PaddleOCR
 
-    log.info("Memuat model PaddleOCR (lang=%s). Run pertama mengunduh model.", PADDLE_LANG)
-    state["ocr"] = PaddleOCR(
-        lang=PADDLE_LANG,
+    log.info("Memuat model PaddleOCR (profil=%s). Run pertama mengunduh model.", MODEL_PROFILE)
+    common = dict(
         enable_mkldnn=ENABLE_MKLDNN,
         use_doc_orientation_classify=False,
         use_doc_unwarping=False,
         use_textline_orientation=False,
     )
+    if MODEL_PROFILE == "light":
+        state["ocr"] = PaddleOCR(
+            text_detection_model_name="PP-OCRv5_mobile_det",
+            text_recognition_model_name="latin_PP-OCRv5_mobile_rec",
+            **common,
+        )
+    else:
+        state["ocr"] = PaddleOCR(lang=PADDLE_LANG, **common)
     log.info("Model siap.")
     yield
     state["ocr"] = None
@@ -97,7 +105,7 @@ def _to_lines(results) -> list[dict]:
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "model_loaded": state["ocr"] is not None, "lang": PADDLE_LANG}
+    return {"status": "ok", "model_loaded": state["ocr"] is not None, "lang": PADDLE_LANG, "profile": MODEL_PROFILE}
 
 
 @app.post("/ocr")
