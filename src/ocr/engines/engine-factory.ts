@@ -7,7 +7,7 @@ import { TesseractOcrEngine } from "./tesseract.engine.ts";
  * Default sementara "tesseract" sampai service PaddleOCR siap.
  */
 export function createOcrEngine(): OcrEngine {
-  const name = (process.env.OCR_ENGINE ?? "tesseract").trim().toLowerCase();
+  const name = (process.env.OCR_ENGINE ?? "paddleocr").trim().toLowerCase();
   switch (name) {
     case "paddleocr": return new PaddleOcrEngine();
     case "tesseract": return new TesseractOcrEngine();
