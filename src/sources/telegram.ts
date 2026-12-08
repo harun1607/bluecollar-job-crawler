@@ -41,6 +41,7 @@ export interface RawTelegramMessage {
   editDate: Date | null;
   mediaType: string | null;
   sourceUrl: string;
+  apiMessage: Api.Message;
 }
 
 // ---------------------------------------------------------------------------
@@ -267,6 +268,7 @@ export class TelegramCollector {
       editDate:    msg.editDate ? new Date(msg.editDate * 1000) : null,
       mediaType,
       sourceUrl,
+      apiMessage: msg,
     };
   }
 

@@ -1,64 +1,41 @@
 /**
- * OCR Service
- * Menjalankan Tesseract OCR pada file gambar dan mengembalikan teks.
+ * OCR Service (orkestrator)
+ *
+ * TUJUAN: jalankan engine OCR, lalu post-processing yang sama untuk semua engine.
+ * INPUT: path gambar + MediaInfo.
+ * OUTPUT: OcrResult (kontrak di ocr-types.ts, tidak berubah).
+ * KEPUTUSAN DESAIN: confidence difilter per baris, bukan per halaman.
+ *         Koreksi karakter dijalankan sebelum cleaning.
  */
 
-import Tesseract from "tesseract.js";
 import type { OcrResult, MediaInfo } from "./ocr-types.ts";
+import type { OcrEngine } from "./engines/ocr-engine.interface.ts";
+import { createOcrEngine } from "./engines/engine-factory.ts";
+import { cleanOcrText } from "./post-processing/text-cleaner.ts";
+import { correctNumericText } from "./post-processing/char-correction.ts";
+import { filterByLineConfidence } from "./post-processing/confidence-filter.ts";
 
-// ---------------------------------------------------------------------------
-// Konfigurasi
-// ---------------------------------------------------------------------------
+const OCR_LANGUAGE        = process.env.OCR_LANGUAGE ?? "ind+eng";
+const OCR_MIN_TEXT_LENGTH = parseInt(process.env.OCR_MIN_TEXT_LENGTH ?? "20", 10);
 
-const OCR_LANGUAGE = process.env.OCR_LANGUAGE ?? "ind+eng";
-const OCR_ENGINE   = "tesseract.js";
+let engine: OcrEngine | null = null;
 
-/**
- * Minimum confidence score (0–100) agar hasil OCR dianggap valid.
- * Di bawah threshold ini, ocrText di-set null meski ada teks.
- * Default 40 — cukup longgar untuk poster dengan background berwarna.
- */
-const OCR_MIN_CONFIDENCE =
-  parseInt(process.env.OCR_MIN_CONFIDENCE ?? "40", 10);
-
-/**
- * Minimum panjang teks (karakter) agar dianggap berguna.
- * Mencegah hasil noise seperti "." atau "I" masuk ke extractor.
- */
-const OCR_MIN_TEXT_LENGTH =
-  parseInt(process.env.OCR_MIN_TEXT_LENGTH ?? "20", 10);
-
-// ---------------------------------------------------------------------------
-// Post-processing teks OCR
-// ---------------------------------------------------------------------------
-
-/**
- * Bersihkan artefak umum dari output Tesseract pada poster lowongan.
- *
- * KENAPA: Tesseract sering menghasilkan:
- * - Baris kosong berlebih dari whitespace di gambar
- * - Karakter noise dari background (|, _, ~, dll berulang)
- * - Spasi antar karakter yang seharusnya satu kata
- *
- * TIDAK dihapus: angka, tanda baca umum, karakter Latin/Indonesia valid —
- * karena nomor HP, gaji, dan nama kota penting untuk ekstraksi.
- */
-function cleanOcrText(raw: string): string {
-  return raw
-    // Hapus karakter noise berulang (3+ kali karakter non-alfanumerik yang sama)
-    .replace(/([^\w\s])\1{2,}/g, "")
-    // Hapus baris yang hanya berisi simbol/angka pendek tanpa konteks
-    .replace(/^[\s\-_=|~*#.]{3,}$/gm, "")
-    // Kompres baris kosong berlebih
-    .replace(/\n{3,}/g, "\n\n")
-    // Kompres spasi horizontal
-    .replace(/[ \t]{2,}/g, " ")
-    .trim();
+/** Panggil sekali sebelum crawl. Melempar error jika engine tidak siap. */
+export async function initOcr(): Promise<string> {
+  engine = createOcrEngine();
+  await engine.initialize?.();
+  return engine.name;
 }
 
-// ---------------------------------------------------------------------------
-// OCR Service
-// ---------------------------------------------------------------------------
+/** Panggil sekali setelah crawl selesai. */
+export async function disposeOcr(): Promise<void> {
+  await engine?.dispose?.();
+  engine = null;
+}
+
+function engineName(): string {
+  return engine?.name ?? process.env.OCR_ENGINE ?? "unknown";
+}
 
 export async function runOcr(
   filePath:  string,
@@ -66,79 +43,62 @@ export async function runOcr(
 ): Promise<OcrResult> {
   const startedAt = new Date().toISOString();
 
+  const base = {
+    mediaId:        mediaInfo.mediaId,
+    messageId:      mediaInfo.messageId,
+    mediaPath:      filePath,
+    mediaMimeType:  mediaInfo.mimeType,
+    ocrLanguage:    OCR_LANGUAGE,
+    ocrEngine:      engineName(),
+    ocrProcessedAt: startedAt,
+  };
+
   try {
-    const result = await Tesseract.recognize(filePath, OCR_LANGUAGE, {
-      logger: () => {},
-    });
+    if (!engine) throw new Error("Engine OCR belum di-initialize. Panggil initOcr() dulu.");
 
-    const rawText       = result.data.text?.trim() ?? null;
-    const ocrConfidence = result.data.confidence ?? null;
+    const raw = await engine.recognize(filePath, OCR_LANGUAGE);
 
-    // ── Filter confidence ─────────────────────────────────────────────────
-    // Jika confidence terlalu rendah, teks tidak bisa dipercaya
-    if (
-      ocrConfidence !== null &&
-      ocrConfidence < OCR_MIN_CONFIDENCE
-    ) {
+    // Tidak ada teks terdeteksi: kondisi valid, bukan error.
+    if (raw.lines.length === 0) {
+      return { ...base, ocrStatus: "success", ocrText: null, ocrConfidence: raw.pageConfidence };
+    }
+
+    const filtered = filterByLineConfidence(raw.lines);
+
+    if (filtered.keptLineCount === 0) {
       return {
-        mediaId:        mediaInfo.mediaId,
-        messageId:      mediaInfo.messageId,
-        mediaPath:      filePath,
-        mediaMimeType:  mediaInfo.mimeType,
-        ocrStatus:      "skipped",
-        ocrText:        null,
-        ocrLanguage:    OCR_LANGUAGE,
-        ocrEngine:      OCR_ENGINE,
-        ocrConfidence,
-        ocrProcessedAt: startedAt,
-        failureReason:  `Confidence terlalu rendah: ${ocrConfidence.toFixed(1)} (min: ${OCR_MIN_CONFIDENCE})`,
+        ...base,
+        ocrStatus:     "skipped",
+        ocrText:       null,
+        ocrConfidence: raw.pageConfidence,
+        failureReason: `Semua ${filtered.excludedLineCount} baris di bawah ambang confidence`,
       };
     }
 
-    // ── Bersihkan dan validasi panjang ────────────────────────────────────
-    const cleaned = rawText ? cleanOcrText(rawText) : null;
-
-    const ocrText =
-      cleaned && cleaned.length >= OCR_MIN_TEXT_LENGTH ? cleaned : null;
+    const cleaned = cleanOcrText(correctNumericText(filtered.text));
+    const ocrText = cleaned.length >= OCR_MIN_TEXT_LENGTH ? cleaned : null;
 
     return {
-      mediaId:        mediaInfo.mediaId,
-      messageId:      mediaInfo.messageId,
-      mediaPath:      filePath,
-      mediaMimeType:  mediaInfo.mimeType,
-      ocrStatus:      "success",
+      ...base,
+      ocrStatus:     "success",
       ocrText,
-      ocrLanguage:    OCR_LANGUAGE,
-      ocrEngine:      OCR_ENGINE,
-      ocrConfidence,
-      ocrProcessedAt: startedAt,
-      // Catat alasan jika teks ada tapi terlalu pendek setelah cleaning
-      ...(rawText && !ocrText
-        ? { failureReason: `Teks terlalu pendek setelah cleaning (${cleaned?.length ?? 0} karakter, min: ${OCR_MIN_TEXT_LENGTH})` }
-        : {}),
+      ocrConfidence: raw.pageConfidence,
+      ...(ocrText
+        ? {}
+        : { failureReason: `Teks terlalu pendek setelah cleaning (${cleaned.length} karakter, min: ${OCR_MIN_TEXT_LENGTH})` }),
     };
-
   } catch (err) {
     return {
-      mediaId:        mediaInfo.mediaId,
-      messageId:      mediaInfo.messageId,
-      mediaPath:      filePath,
-      mediaMimeType:  mediaInfo.mimeType,
-      ocrStatus:      "failed",
-      ocrText:        null,
-      ocrLanguage:    OCR_LANGUAGE,
-      ocrEngine:      OCR_ENGINE,
-      ocrConfidence:  null,
-      ocrProcessedAt: startedAt,
-      failureReason:  (err as Error).message,
+      ...base,
+      ocrStatus:     "failed",
+      ocrText:       null,
+      ocrConfidence: null,
+      failureReason: (err as Error).message,
     };
   }
 }
 
-export function skipOcr(
-  mediaInfo: MediaInfo,
-  reason: string
-): OcrResult {
+export function skipOcr(mediaInfo: MediaInfo, reason: string): OcrResult {
   return {
     mediaId:        mediaInfo.mediaId,
     messageId:      mediaInfo.messageId,
@@ -147,7 +107,7 @@ export function skipOcr(
     ocrStatus:      "skipped",
     ocrText:        null,
     ocrLanguage:    OCR_LANGUAGE,
-    ocrEngine:      OCR_ENGINE,
+    ocrEngine:      engineName(),
     ocrConfidence:  null,
     ocrProcessedAt: new Date().toISOString(),
     failureReason:  reason,

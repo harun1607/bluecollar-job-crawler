@@ -19,8 +19,9 @@ import type { JobPosting }     from "./job-posting.ts";
 import type { ExecutionSummary } from "./logger.ts";
 import "dotenv/config"; //untuk mengambil env
 import { MediaDownloader }   from "./media/media-downloader.ts";
+import { MediaRegistry }     from "./media/media-registry.ts";
 import { validateMediaFile } from "./media/media-validator.ts";
-import { runOcr, skipOcr }  from "./ocr/ocr-service.ts";
+import { runOcr, skipOcr, initOcr, disposeOcr } from "./ocr/ocr-service.ts";
 import { combineTexts }      from "./media/text-combiner.ts";
 import { TelegramClient } from "telegram";
 import { Deduplicator } from "./deduplicator.ts";
@@ -62,7 +63,7 @@ async function releaseLock(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
-  // â”€â”€ Lock â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // â”€â”€ Lock 
   const locked = await acquireLock();
   if (!locked) {
     console.error(
@@ -88,7 +89,7 @@ async function main(): Promise<void> {
 
   const startTime = new Date();
 
-  // â”€â”€ Config â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // â”€â”€ Config 
   let config;
   try {
     config = await loadConfig();
@@ -98,7 +99,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // â”€â”€ Logger â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // â”€â”€ Logger 
   const log = createLogger({
     logFile:  `logs/crawler-${startTime.toISOString().slice(0, 10)}.log`,
     minLevel: (process.env.LOG_LEVEL as "DEBUG" | "INFO" | undefined) ?? "INFO",
@@ -109,7 +110,7 @@ async function main(): Promise<void> {
     totalChannels:  config.channels.length,
   });
 
-  // â”€â”€ Checkpoint â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // â”€â”€ Checkpoint 
   const checkpoint = new CheckpointManager(config.storage.checkpointFile);
   try {
     await checkpoint.load();
@@ -120,7 +121,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-    // â”€â”€ Deduplicator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // â”€â”€ Deduplicator 
   const deduplicator = new Deduplicator(
     process.env.DEDUPE_FILE ?? "data/dedupe-hashes.json"
   );
@@ -133,7 +134,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // â”€â”€ Telegram Collector â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // â”€â”€ Telegram Collector 
   const collector = new TelegramCollector(config, checkpoint, log);
   try {
     await collector.connect();
@@ -145,8 +146,24 @@ async function main(): Promise<void> {
   const mediaDownloader = new MediaDownloader(
   (collector as unknown as { client: TelegramClient }).client!
   );
+  const mediaRegistry = new MediaRegistry(
+    process.env.MEDIA_REGISTRY_FILE ?? "data/media-registry.json"
+  );
+  await mediaRegistry.load();
+  log.info("orchestrator", "Media registry dimuat.", { entries: mediaRegistry.size });
 
-  // â”€â”€ Counters â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  try {
+    const engineName = await initOcr();
+    log.info("orchestrator", "Engine OCR siap.", { engine: engineName });
+  } catch (err) {
+    log.fatal("orchestrator", "Engine OCR gagal diinisialisasi. Proses dihentikan.", err);
+    await collector.disconnect();
+    await disposeOcr();
+    await releaseLock();
+    process.exit(1);
+  }
+
+  // â”€â”€ Counters 
   const counters = {
     channelsProcessed: 0,
     messagesRetrieved: 0,
@@ -196,45 +213,60 @@ async function main(): Promise<void> {
 
     for (const raw of rawMessages) {
       const msgLog = chLog.forMessage(raw.messageId);
+            processedSinceSave++;
 
       try {
-        // â”€â”€ Ambil teks Telegram â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         const telegramText = raw.fullText ?? raw.text ?? raw.caption ?? null;
 
-        // â”€â”€ OCR jika ada media gambar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         let ocrText: string | null = null;
 
         if (raw.mediaType === "photo" || raw.mediaType === "document") {
-          try {
-            const downloadResult = await mediaDownloader.downloadPhoto(
-              raw.messageId,
-              raw.channelUsername
-            );
+          const cached = mediaRegistry.get(raw.channelUsername, raw.messageId);
 
-            if (downloadResult) {
-              const mediaValidation = await validateMediaFile(
-                downloadResult.filePath,
-                downloadResult.mediaInfo.mimeType
+          if (cached?.ocrResult) {
+            ocrText = cached.ocrResult.ocrText;
+            msgLog.debug("orchestrator", "OCR dari cache, download dan OCR dilewati.");
+          } else {
+            try {
+              const downloadResult = await mediaDownloader.downloadPhoto(
+                raw.apiMessage,
+                raw.channelUsername
               );
 
-              if (mediaValidation.valid) {
-                const ocrResult = await runOcr(
+              if (downloadResult) {
+                const mediaValidation = await validateMediaFile(
                   downloadResult.filePath,
-                  downloadResult.mediaInfo
+                  downloadResult.mediaInfo.mimeType
                 );
-                ocrText = ocrResult.ocrText;
-              } else {
-                skipOcr(downloadResult.mediaInfo, mediaValidation.reason ?? "invalid");
+
+                if (mediaValidation.valid) {
+                  const ocrResult = await runOcr(
+                    downloadResult.filePath,
+                    downloadResult.mediaInfo
+                  );
+                  ocrText = ocrResult.ocrText;
+
+                  if (ocrResult.ocrStatus === "success") {
+                    mediaRegistry.set({
+                      messageId:       raw.messageId,
+                      channelUsername: raw.channelUsername,
+                      filePath:        downloadResult.filePath,
+                      ocrResult,
+                      processedAt:     new Date().toISOString(),
+                    });
+                  }
+                } else {
+                  skipOcr(downloadResult.mediaInfo, mediaValidation.reason ?? "invalid");
+                }
               }
-            }
-          } catch (ocrErr) {
+            } catch (ocrErr) {
               msgLog.warn("orchestrator", "OCR gagal, lanjut dengan teks Telegram.", {
-              error: ocrErr instanceof Error ? ocrErr.message : String(ocrErr),
-            });
+                error: ocrErr instanceof Error ? ocrErr.message : String(ocrErr),
+              });
+            }
           }
         }
 
-        // â”€â”€ Gabungkan teks Telegram + OCR â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         const combined = combineTexts(telegramText, ocrText);
 
         if (!combined) {
@@ -245,13 +277,11 @@ async function main(): Promise<void> {
 
         const text = combined.text;
 
-        // â”€â”€ Extract â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         const extracted = extractJobInfo(text);
 
-        // â”€â”€ Normalize â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         const normalized = normalizeJob(extracted, text);
 
-        // â”€â”€ Validate â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // â”€â”€ Validate 
         const validation = validateJob(normalized, text);
 
         counters.messagesProcessed++;
@@ -262,7 +292,7 @@ async function main(): Promise<void> {
           reasons:  validation.reasons,
         });
 
-          // â”€â”€ Deduplikasi â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+          // â”€â”€ Deduplikasi 
         if (validation.status === "accepted") {
           if (!normalized.jobTitle || !normalized.category) {
             validation.status = "review" as typeof validation.status;
@@ -335,7 +365,7 @@ async function main(): Promise<void> {
         processedSinceSave++;
       }
 
-       // â”€â”€ Simpan checkpoint berkala â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+       // â”€â”€ Simpan checkpoint berkala 
       if (
         processedSinceSave >= CHECKPOINT_SAVE_INTERVAL &&
         lastSuccessfulId > checkpoint.getLastMessageId(channel.username)
@@ -351,6 +381,12 @@ async function main(): Promise<void> {
       }
     } // end for rawMessages
 
+    try {
+      await mediaRegistry.flush();
+    } catch (err) {
+      chLog.error("orchestrator", "Gagal simpan media registry.", err);
+    }
+
     // Simpan checkpoint per channel setelah semua pesan selesai
     if (lastSuccessfulId > checkpoint.getLastMessageId(channel.username)) {
       try {
@@ -363,10 +399,10 @@ async function main(): Promise<void> {
     }
   } // end for activeChannels
 
-  // â”€â”€ Disconnect Telegram â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // â”€â”€ Disconnect Telegram 
   await collector.disconnect();
 
-  // â”€â”€ Tulis CSV â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // â”€â”€ Tulis CSV 
   if (acceptedRows.length > 0) {
     const date      = startTime.toISOString().slice(0, 10).replace(/-/g, "");
     const outputPath = `${config.storage.csvOutputDir}/jobs-${date}.csv`;
@@ -383,7 +419,7 @@ async function main(): Promise<void> {
     log.info("orchestrator", "Tidak ada data accepted â€” CSV tidak dibuat.");
   }
 
-    // â”€â”€ Flush deduplicator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // â”€â”€ Flush deduplicator 
   try {
     await deduplicator.flush();
     log.info("orchestrator", "Deduplicator disimpan.", { totalHashes: deduplicator.size });
@@ -391,7 +427,7 @@ async function main(): Promise<void> {
     log.error("orchestrator", "Gagal simpan deduplicator.", err);
   }
 
-  // â”€â”€ Summary â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // â”€â”€ Summary 
   const endTime  = new Date();
   const hasError = counters.failed > 0;
 
@@ -430,7 +466,7 @@ async function main(): Promise<void> {
   process.exit(hasError ? 1 : 0);
 }
 
-// â”€â”€ Run â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// â”€â”€ Run 
 main().catch(async (err) => {
   console.error("[orchestrator] Error tidak tertangani:", err);
   await releaseLock();

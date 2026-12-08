@@ -1,10 +1,12 @@
 /**
  * Media Downloader
  * Mengunduh file gambar dari Telegram ke penyimpanan lokal.
- * Ref: rencana_perbaikan_crawler_dan_ocr.md Section 6.4, 13, 15
+ *
+ * INPUT: objek Api.Message dari collector (tanpa fetch ulang).
+ * OUTPUT: path file lokal + MediaInfo, atau null jika bukan gambar.
  */
 
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type { TelegramClient } from "telegram";
 import type { Api } from "telegram";
@@ -16,23 +18,11 @@ const MEDIA_DIR = process.env.OCR_MEDIA_DIR ?? "data/media";
 export class MediaDownloader {
   constructor(private readonly client: TelegramClient) {}
 
-  /**
-   * Unduh gambar dari pesan Telegram ke disk lokal.
-   * Fetch ulang Api.Message dari Telegram pakai messageId,
-   * sehingga index.ts tidak perlu menyimpan objek Api.Message.
-   */
   async downloadPhoto(
-    messageId: number,
+    msg: Api.Message,
     channelUsername: string
   ): Promise<{ filePath: string; mediaInfo: MediaInfo } | null> {
-
-    // Fetch ulang pesan asli dari Telegram
-    const messages = await this.client.getMessages(`@${channelUsername}`, {
-      ids: [messageId],
-    });
-
-    const msg = messages[0] as Api.Message | undefined;
-    if (!msg?.media) return null;
+    if (!msg.media) return null;
 
     const className = (msg.media as { className?: string }).className ?? "";
     if (className !== "MessageMediaPhoto" && className !== "MessageMediaDocument") {
@@ -46,22 +36,20 @@ export class MediaDownloader {
     await mkdir(channelDir, { recursive: true });
 
     const ext      = mimeTypeToExt(mimeType);
-    const fileName = `msg-${messageId}-${Date.now()}${ext}`;
+    const fileName = `msg-${msg.id}${ext}`;
     const filePath = path.join(channelDir, fileName);
 
-    const buffer = await this.client.downloadMedia(msg.media, {
-      outputFile: filePath,
-    });
+    // outputFile berupa path: GramJS menulis file sendiri.
+    await this.client.downloadMedia(msg.media, { outputFile: filePath });
 
-    if (Buffer.isBuffer(buffer) && buffer.length > 0) {
-      await writeFile(filePath, buffer);
-    }
+    const { size } = await stat(filePath);
+    if (size === 0) return null;
 
     const mediaInfo: MediaInfo = {
       mediaId:   this.extractMediaId(msg),
-      messageId,
+      messageId: msg.id,
       mimeType,
-      fileSize:  0,
+      fileSize:  size,
       width:     this.extractWidth(msg),
       height:    this.extractHeight(msg),
     };

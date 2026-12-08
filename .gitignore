@@ -11,6 +11,7 @@ channels.json
 data/checkpoint.json
 data/checkpoint-test.json
 data/dedupe-hashes.json
+data/media-registry.json
 channels.example.json
 logs/
 # Model OCR Tesseract — file besar, bukan source code
@@ -18,3 +19,5 @@ logs/
 logs/
 scripts/
 .env.test
+ocr-service/.venv/
+__pycache__/
