@@ -9,8 +9,7 @@ export function createOcrEngine(): OcrEngine {
   const name = (process.env.OCR_ENGINE ?? "paddleocr").trim().toLowerCase();
   switch (name) {
     case "paddleocr": return new PaddleOcrEngine();
-    case "tesseract": return new TesseractOcrEngine();
     default:
-      throw new Error(`OCR_ENGINE tidak dikenali: "${name}". Pilihan: tesseract, paddleocr.`);
+      throw new Error(`OCR_ENGINE tidak dikenali: "${name}". paddleocr.`);
   }
 }
