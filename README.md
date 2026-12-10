@@ -43,7 +43,7 @@ src/
   normalizer.ts       normalisasi hasil ekstraksi
   validator.ts        validasi kelengkapan field
   ocr/
-    ocr-service.ts    Tesseract OCR dengan confidence filter dan cleaning
+    ocr-service.ts    Padle OCR dengan confidence filter dan cleaning
     ocr-types.ts      tipe hasil OCR
   media/
     media-validator.ts  cek tipe dan ukuran file media

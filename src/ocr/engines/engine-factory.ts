@@ -2,14 +2,13 @@ import type { OcrEngine } from "./ocr-engine.interface.ts";
 import { PaddleOcrEngine } from "./paddle.engine.ts";
 
 /**
- * Pilih engine dari OCR_ENGINE di .env: "tesseract" atau "paddleocr".
- * Default sementara "tesseract" sampai service PaddleOCR siap.
+ * Pilih engine dari OCR_ENGINE di .env: service PaddleOCR siap.
  */
 export function createOcrEngine(): OcrEngine {
   const name = (process.env.OCR_ENGINE ?? "paddleocr").trim().toLowerCase();
   switch (name) {
     case "paddleocr": return new PaddleOcrEngine();
     default:
-      throw new Error(`OCR_ENGINE tidak dikenali: "${name}". paddleocr.`);
+      throw new Error(`OCR_ENGINE : "${name}". paddleocr.`);
   }
 }
