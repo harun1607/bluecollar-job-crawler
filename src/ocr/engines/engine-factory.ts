@@ -1,6 +1,5 @@
 import type { OcrEngine } from "./ocr-engine.interface.ts";
 import { PaddleOcrEngine } from "./paddle.engine.ts";
-import { TesseractOcrEngine } from "./tesseract.engine.ts";
 
 /**
  * Pilih engine dari OCR_ENGINE di .env: "tesseract" atau "paddleocr".

@@ -19,7 +19,6 @@
   },
   "dependencies": {
     "dotenv": "^18.0.10",
-    "telegram": "^2.26.22",
-    "tesseract.js": "^7.0.0"
+    "telegram": "^2.26.22"
   }
 }

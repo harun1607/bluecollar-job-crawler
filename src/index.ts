@@ -121,7 +121,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-    // â”€â”€ Deduplicator 
+    //  Deduplicator 
   const deduplicator = new Deduplicator(
     process.env.DEDUPE_FILE ?? "data/dedupe-hashes.json"
   );
@@ -134,7 +134,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // â”€â”€ Telegram Collector 
+  //  Telegram Collector 
   const collector = new TelegramCollector(config, checkpoint, log);
   try {
     await collector.connect();
@@ -163,7 +163,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // â”€â”€ Counters 
+  //  Counters 
   const counters = {
     channelsProcessed: 0,
     messagesRetrieved: 0,
@@ -179,7 +179,7 @@ async function main(): Promise<void> {
   // Tampung hasil accepted untuk ditulis ke CSV
   const acceptedRows: JobPosting[] = [];
 
-  // â”€â”€ Per-channel processing â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  //  Per-channel processing 
   const activeChannels = config.channels.filter((c) => c.active);
 
   for (const channel of activeChannels) {
@@ -281,7 +281,7 @@ async function main(): Promise<void> {
 
         const normalized = normalizeJob(extracted, text);
 
-        // â”€â”€ Validate 
+        //  Validate 
         const validation = validateJob(normalized, text);
 
         counters.messagesProcessed++;
@@ -292,7 +292,7 @@ async function main(): Promise<void> {
           reasons:  validation.reasons,
         });
 
-          // â”€â”€ Deduplikasi 
+          //  Deduplikasi 
         if (validation.status === "accepted") {
           if (!normalized.jobTitle || !normalized.category) {
             validation.status = "review" as typeof validation.status;
@@ -365,7 +365,7 @@ async function main(): Promise<void> {
         processedSinceSave++;
       }
 
-       // â”€â”€ Simpan checkpoint berkala 
+       //  Simpan checkpoint berkala 
       if (
         processedSinceSave >= CHECKPOINT_SAVE_INTERVAL &&
         lastSuccessfulId > checkpoint.getLastMessageId(channel.username)
@@ -399,10 +399,10 @@ async function main(): Promise<void> {
     }
   } // end for activeChannels
 
-  // â”€â”€ Disconnect Telegram 
+  //  Disconnect Telegram 
   await collector.disconnect();
 
-  // â”€â”€ Tulis CSV 
+  //  Tulis CSV 
   if (acceptedRows.length > 0) {
     const date      = startTime.toISOString().slice(0, 10).replace(/-/g, "");
     const outputPath = `${config.storage.csvOutputDir}/jobs-${date}.csv`;
@@ -419,7 +419,7 @@ async function main(): Promise<void> {
     log.info("orchestrator", "Tidak ada data accepted â€” CSV tidak dibuat.");
   }
 
-    // â”€â”€ Flush deduplicator 
+    //  Flush deduplicator 
   try {
     await deduplicator.flush();
     log.info("orchestrator", "Deduplicator disimpan.", { totalHashes: deduplicator.size });
@@ -427,7 +427,7 @@ async function main(): Promise<void> {
     log.error("orchestrator", "Gagal simpan deduplicator.", err);
   }
 
-  // â”€â”€ Summary 
+  //  Summary 
   const endTime  = new Date();
   const hasError = counters.failed > 0;
 
@@ -449,7 +449,7 @@ async function main(): Promise<void> {
   log.summary(summary);
 
   // Print ringkasan ke console agar mudah dibaca
-  console.log("\nâ”€â”€ Ringkasan Eksekusi â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€");
+  console.log("\n Ringkasan Eksekusi ");
   console.log(`  Channel diproses : ${counters.channelsProcessed}`);
   console.log(`  Pesan ditemukan  : ${counters.messagesRetrieved}`);
   console.log(`  Pesan diproses   : ${counters.messagesProcessed}`);
@@ -460,7 +460,7 @@ async function main(): Promise<void> {
   console.log(`  Gagal            : ${counters.failed}`);
   console.log(`  Status           : ${summary.status}`);
   console.log(`  Durasi           : ${endTime.getTime() - startTime.getTime()}ms`);
-  console.log("â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€\n");
+  console.log("\n");
 
   await releaseLock();
   process.exit(hasError ? 1 : 0);
