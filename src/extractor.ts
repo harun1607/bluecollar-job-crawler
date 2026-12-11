@@ -384,6 +384,83 @@ const CV_INSTRUCTION_FOLLOWUPS = new Set([
   "portofolio",
 ]);
 
+/** Kata pembuka yang cukup kuat sebagai penanda baris pengumuman (bukan serpihan OCR seperti "WE"). */
+const STRONG_PREAMBLE_WORDS = new Set([
+  "dibutuhkan", "dicari", "segera", "recruitment", "rekrutmen", "rekruitmen",
+  "hiring", "lowongan", "open", "loker", "urgent", "urgently", "vacancy",
+]);
+
+/** Kata yang menandakan potongan kalimat, bukan nama usaha. */
+const COMPANY_NAME_REJECT = new Set([
+  "kami", "kita", "anda", "kamu", "ini", "itu", "saat", "perusahaan", "lowongan",
+  "posisi", "kerja", "lokasi", "we", "you", "tim", "team", "yang", "untuk", "dan",
+  "di", "ke", "dari", "kandidat", "karyawan", "pelamar", "calon",
+  "looking", "for", "is", "the", "are",
+]);
+
+/** "Ayam Bondon membuka lowongan...", "Bika Ambon Sunda Rasa kini membuka...", "Nosh Nosh is opening soon" */
+const COMPANY_OPENING_REGEX =
+  /^([\p{L}\p{N}][\p{L}\p{N}&.'’-]*(?:\s+[\p{L}\p{N}&.'’()-]+){0,4}?)\s*,?\s+(?:(?:kini|sedang|akan|juga)\s+)*(?:membuka|membutuhkan|mencari|mengadakan|is\s+opening|is\s+hiring)\b/iu;
+
+/** Kata jabatan: baris yang memuatnya adalah judul posisi, bukan nama usaha. */
+const JOB_WORD_REGEX =
+  /\b(?:staff|staf|admin|operator|manager|supervisor|officer|crew|helper|asisten|tenaga|petugas|kasir|sales|marketing|engineer|teknisi|driver|kurir|therapist|terapis|chef|cook|barista|waiter|waitress|koki|security|satpam|cleaning|service|host|designer|programmer|akuntan|apoteker)\b/i;
+
+function hasCategoryKeyword(lower: string): boolean {
+  for (const [category, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
+    if (category === "lainnya") continue;
+    for (const kw of keywords) {
+      if (hasKeyword(lower, kw)) return true;
+    }
+  }
+  return false;
+}
+
+function companyFromOpeningSentence(text: string): string | null {
+  for (const rawLine of text.split("\n")) {
+    const line = stripLeadingMarkers(rawLine.trim());
+    const m = line.match(COMPANY_OPENING_REGEX);
+    if (!m) continue;
+
+    const name = m[1].replace(/[,\s]+$/, "").trim();
+    if (name.length < 3) continue;
+    // Nama usaha diawali huruf kapital ("Ayam Bondon"), bukan kata kecil dari tengah kalimat.
+    if (name[0] !== name[0].toUpperCase()) continue;
+    if (name.split(/\s+/).some((w) => COMPANY_NAME_REJECT.has(normToken(w)))) continue;
+    if (isTitleBlacklisted(name)) continue;
+
+    return normalizeCompanyName(name);
+  }
+  return null;
+}
+
+function companyFromStandaloneLine(text: string): string | null {
+  const lines = text.split("\n").map((l) => l.trim()).filter((l) => l.length > 0);
+
+  for (let i = 1; i < lines.length; i++) {
+    const prev = stripLeadingMarkers(lines[i - 1]);
+    // Baris sebelumnya HANYA berisi kata pembuka ("OPEN RECRUITMENT", "DIBUTUHKAN SEGERA!")
+    const prevWords = prev.split(/\s+/).map(normToken).filter((w) => w.length > 0);
+    if (prevWords.length === 0 || !prevWords.every((w) => TITLE_BLACKLIST.has(w))) continue;
+    if (!prevWords.some((w) => STRONG_PREAMBLE_WORDS.has(w))) continue;
+
+    const cur = lines[i];
+    if (!/^\p{L}/u.test(cur)) continue;          // baris diawali emoji = biasanya judul/label
+    if (cur !== cur.toUpperCase()) continue;       // nama usaha di pola ini ditulis KAPITAL
+    if (/[:@]/.test(cur)) continue;
+    const words = cur.split(/\s+/);
+    if (words.length < 2 || words.length > 5) continue;
+    if (JOB_WORD_REGEX.test(cur) || hasCategoryKeyword(cur.toLowerCase())) continue;
+    if (isNonTitleLine(cur) || LOCATION_VENUE_REGEX.test(cur)) continue;
+    if (findKnownCity(cur)) continue;              // "TANGERANG SELATAN" adalah kota, bukan usaha
+    const curWords = words.map(normToken);
+    if (curWords.some((w) => TITLE_BLACKLIST.has(w) || COMPANY_NAME_REJECT.has(w))) continue;
+
+    return normalizeCompanyName(cur);
+  }
+  return null;
+}
+
 function extractCompanyName(text: string): string | null {
   // Buat regex baru tiap panggilan, hindari state /g dari const EMAIL_REGEX
   const emailRegex = /[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/g;
@@ -407,7 +484,12 @@ function extractCompanyName(text: string): string | null {
     return normalizeCompanyName(match[1]);
   }
 
-  return null;
+  // Jalur 3: kalimat "<Nama> (sedang) membuka lowongan ..." tanpa awalan PT/CV
+  const fromOpening = companyFromOpeningSentence(textNoEmail);
+  if (fromOpening) return fromOpening;
+
+  // Jalur 4: nama usaha berdiri sendiri (huruf kapital) tepat setelah baris pembuka
+  return companyFromStandaloneLine(textNoEmail);
 }
 
 function normalizeCompanyName(raw: string): string {
