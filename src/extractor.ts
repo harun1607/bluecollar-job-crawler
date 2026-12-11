@@ -630,28 +630,6 @@ function isValidLocationCandidate(raw: string): boolean {
   return true;
 }
 
-// SESUDAH
-function cleanLocationRaw(raw: string): string {
-  let result = raw
-    .replace(/\s*(?:dan\s+sekitar(?:nya)?|&\s*sekitar(?:nya)?|\barea\b|\braya\b)\s*$/i, "")
-    .split(/\s*[&+\/]\s*|\s+dan\s+|\s+atau\s+/i)[0]
-    .replace(/^(?:proyek|lokasi\s+proyek|penempatan)\s*:\s*/i, "")
-    .trim();
-
-  const words = result.split(/\s+/);
-  if (words.length === 2) {
-    const secondWord = words[1].toLowerCase();
-    const secondIsCity = CANONICAL_CITIES.some((e) => e.name === secondWord);
-    const firstWord    = words[0].toLowerCase();
-    const firstIsCity  = CANONICAL_CITIES.some((e) => e.name === firstWord);
-    if (firstIsCity && secondIsCity) {
-      result = words[0];
-    }
-  }
-
-  return result;
-}
-
 function resolveCity(raw: string): string {
   const lower = raw.toLowerCase().trim();
   if (CITY_ALIASES[lower]) return CITY_ALIASES[lower];
@@ -661,28 +639,195 @@ function resolveCity(raw: string): string {
   return raw.trim().replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function extractLocationCity(text: string): string | null {
+/**
+ * Baris berlabel lokasi. Anchor ke AWAL baris, jadi kata "area"/"lokasi" di tengah
+ * kalimat ("...untuk area Jakarta dan sekitarnya") tidak ikut tertangkap.
+ */
+const LOCATION_LABEL_REGEX =
+  /^(?:lokasi(?:\s+(?:kerja|penempatan|interview|proyek|outlet|tempat))?|penempatan(?:\s+kerja)?|area(?:\s+penempatan)?|wilayah(?:\s+kerja)?|domisili|kota)\b\s*[:\-]?\s*(.*)$/i;
+
+/** "Sales Motoris (Penempatan: Jakarta Barat)" */
+const LOCATION_INLINE_REGEX =
+  /\(\s*(?:lokasi|penempatan|area|wilayah)\s*:\s*([^)\n]+)\)/i;
+
+/** "Siap ditempatkan di Bintaro" */
+const LOCATION_PLACED_AT_REGEX =
+  /\b(?:ditempatkan|penempatan(?:\s+kerja)?)\s+di\s+([^\n,;.()]{2,40})(?:\n(\p{Lu}\p{L}{2,15})[ \t]*(?:\n|$))?/iu;
+
+/** Bagian bagian "Kualifikasi" tidak boleh dianggap lokasi kerja (mis. "Domisili Cibubur"). */
+const REQUIREMENT_HEADER_REGEX = /^(?:kualifikasi|persyar\w*|syarat|requirements?)\b/i;
+
+/** Wilayah luas atau frasa yang bukan nama tempat. */
+const LOCATION_REJECT_WORDS = new Set([
+  "jabodetabek", "jabodebek", "jabotabek", "sekitarnya", "sesuai", "terdekat",
+  "seluruh", "kebutuhan", "poster", "indonesia", "kantor", "domisili",
+  "setiap", "semua", "cabang", "outlet", "toko", "nama", "posisi", "dilamar",
+]);
+
+/** Nama gedung/jalan/kawasan, bukan kota. */
+const LOCATION_VENUE_REGEX =
+  /\b(?:ruko|jl|jalan|gedung|mall|plaza|kawasan|industri|lantai|blok|gg|gang|komplek|kompleks|pasar)\b/i;
+
+/**
+ * Area populer di Jabodetabek yang sering ditulis sebagai lokasi penempatan.
+ * Hanya dipakai untuk nilai yang sudah berlabel lokasi, BUKAN untuk pencarian di seluruh teks.
+ */
+const KNOWN_AREAS: { name: string; canonical: string }[] = [
+  { name: "gading serpong", canonical: "Gading Serpong" },
+  { name: "serpong", canonical: "Serpong" },
+  { name: "bsd", canonical: "BSD" },
+  { name: "bintaro", canonical: "Bintaro" },
+  { name: "alam sutera", canonical: "Alam Sutera" },
+  { name: "karawaci", canonical: "Karawaci" },
+  { name: "cibubur", canonical: "Cibubur" },
+  { name: "kelapa gading", canonical: "Kelapa Gading" },
+  { name: "ciputat", canonical: "Ciputat" },
+  { name: "pamulang", canonical: "Pamulang" },
+  { name: "cipondoh", canonical: "Cipondoh" },
+  { name: "sawangan", canonical: "Sawangan" },
+];
+
+/**
+ * Cari nama yang dikenal di dalam teks. Kalau ada beberapa, ambil yang muncul
+ * paling awal (seri: yang lebih panjang), mis. "Cikarang Bekasi" -> Cikarang,
+ * "Ciputat - Tangerang Selatan" -> Tangerang Selatan.
+ */
+function findKnownPlace(text: string, entries: { name: string; canonical: string }[]): string | null {
   const lower = text.toLowerCase();
+  let best: { idx: number; len: number; canonical: string } | null = null;
 
-  // Jalur 1: label eksplisit
-  const labelRegex =
-    /(?:lokasi|penempatan|area|wilayah|domisili|kota)\s*[:\-]?\s*([^\n,;.]{3,60})/gi;
-
-  let labelMatch = labelRegex.exec(text);
-  while (labelMatch) {
-    const raw = cleanLocationRaw(labelMatch[1].split(/[,;]/)[0]);
-    if (isValidLocationCandidate(raw)) {
-      return resolveCity(raw);
+  for (const entry of entries) {
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${entry.name}(?![\\p{L}\\p{N}])`, "iu");
+    const m = re.exec(lower);
+    if (!m) continue;
+    if (!best || m.index < best.idx || (m.index === best.idx && entry.name.length > best.len)) {
+      best = { idx: m.index, len: entry.name.length, canonical: entry.canonical };
     }
-    labelMatch = labelRegex.exec(text);
   }
+
+  return best ? best.canonical : null;
+}
+
+const CITY_ENTRIES: { name: string; canonical: string }[] = [
+  ...Object.entries(CITY_ALIASES).map(([name, canonical]) => ({ name, canonical })),
+  ...CANONICAL_CITIES,
+];
+
+function findKnownCity(text: string): string | null {
+  return findKnownPlace(text, CITY_ENTRIES);
+}
+
+function findKnownArea(text: string): string | null {
+  return findKnownPlace(text, KNOWN_AREAS);
+}
+
+/** Nama tempat yang tidak dikenal sebagai kota (kelurahan, area), asal masuk akal. */
+function usablePlace(rawPart: string): string | null {
+  const cleaned = rawPart
+    .replace(/^\p{L}{2,12}:\s*/u, "")              // sub-label: "dikantor: ..."
+    .replace(/^(?:di|area)\s+/i, "")
+    .split(/\s*[&+\/]\s*|\s+dan\s+|\s+atau\s+/i)[0]
+    .replace(/\s*(?:dan\s+sekitar(?:nya)?|\barea\b|\braya\b)\s*$/i, "")
+    .trim();
+
+  if (!isValidLocationCandidate(cleaned)) return null;
+  if (/[@:.\d]/.test(cleaned)) return null; // email, URL, jam, nomor: bukan nama tempat
+  if (LOCATION_VENUE_REGEX.test(cleaned)) return null;
+  const words = cleaned.split(/\s+/).map(normToken);
+  if (words.some((w) => LOCATION_REJECT_WORDS.has(w))) return null;
+  return resolveCity(cleaned);
+}
+
+function resolveLocationValue(rawValue: string): string | null {
+  const value = stripLeadingMarkers(rawValue.replace(/\s+/g, " ")).replace(/[.!:\s]+$/, "").trim();
+  if (!value) return null;
+
+  const parts = value.split(",").map((p) => p.trim()).filter((p) => p.length > 0);
+  const first = parts[0] ?? "";
+
+  const knownInFirst = findKnownCity(first);
+  if (knownInFirst) return knownInFirst;
+
+  // "Pluit, Jakarta Utara": bagian pertama kelurahan, bagian kedua kotanya.
+  if (parts[1]) {
+    const knownInSecond = findKnownCity(parts[1]);
+    if (knownInSecond) return knownInSecond;
+  }
+
+  const area = findKnownArea(first);
+  if (area) return area;
+
+  return usablePlace(first);
+}
+
+function extractLocationCity(text: string): string | null {
+  const rawLines = text.split("\n");
+  let inRequirements = false;
+
+  // Jalur 1: label di awal baris (nilai di baris yang sama atau baris berikutnya)
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = stripLeadingMarkers(rawLines[i].trim());
+    if (!line) continue;
+
+    if (REQUIREMENT_HEADER_REGEX.test(line)) {
+      inRequirements = true;
+      continue;
+    }
+
+    const m = line.match(LOCATION_LABEL_REGEX);
+    if (!m) continue;
+
+    const isDomicile = /^domisili\b/i.test(line);
+    if (isDomicile && inRequirements) continue;
+    if (!isDomicile) inRequirements = false;
+
+    if (m[1].trim()) {
+      const resolved = resolveLocationValue(m[1]);
+      if (resolved) return resolved;
+      continue;
+    }
+
+    // Nilai ada di baris berikutnya ("Lokasi:\nJakarta Selatan"). Hasil OCR sering menyisipkan
+    // baris lain di antaranya, jadi cari di sampai 3 baris tak kosong dan terima HANYA kota
+    // atau area yang dikenal. Menerima sembarang teks di sini terbukti menghasilkan sampah.
+    const following: string[] = [];
+    for (let j = i + 1; j < rawLines.length && following.length < 3; j++) {
+      const next = stripLeadingMarkers(rawLines[j].trim());
+      if (next) following.push(next);
+    }
+    for (const next of following) {
+      const parts = next.split(",");
+      const known = findKnownCity(parts[0] ?? "") ?? findKnownCity(parts[1] ?? "");
+      if (known) return known;
+    }
+    for (const next of following) {
+      const area = findKnownArea(next.split(",")[0] ?? "");
+      if (area) return area;
+    }
+  }
+
+  // Jalur 1b: label dalam kurung, atau "ditempatkan di ..."
+  const inline = text.match(LOCATION_INLINE_REGEX);
+  if (inline) {
+    const resolved = resolveLocationValue(inline[1]);
+    if (resolved) return resolved;
+  }
+  const placedAt = text.match(LOCATION_PLACED_AT_REGEX);
+  if (placedAt) {
+    // OCR kadang memecah "Gading Serpong" ke dua baris; gabung hanya jika baris kedua satu kata kapital.
+    const joined = placedAt[2] && !/\s/.test(placedAt[1].trim()) ? `${placedAt[1]} ${placedAt[2]}` : placedAt[1];
+    const resolved = resolveLocationValue(joined);
+    if (resolved) return resolved;
+  }
+
+  const lower = text.toLowerCase();
 
   // Jalur 2: alias singkat
   for (const [alias, canonical] of Object.entries(CITY_ALIASES)) {
     if (hasKeyword(lower, alias)) return canonical;
   }
 
-  // Jalur 3: nama kota kanonikal (spesifik → umum)
+  // Jalur 3: nama kota kanonikal (spesifik -> umum)
   for (const entry of CANONICAL_CITIES) {
     if (hasKeyword(lower, entry.name)) return entry.canonical;
   }
