@@ -4,7 +4,7 @@ dist/
 .env.exxample
 data/output/
 data/raw/
-#data/media/
+data/media/
 #data/output-test/
 *.log
 channels.json
@@ -20,3 +20,4 @@ scripts/
 .env.test
 ocr-service/.venv/
 __pycache__/
+#Docs-Prep-Repair
