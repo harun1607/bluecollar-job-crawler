@@ -1174,4 +1174,32 @@ Hubungi: 0822-1234-5678`.trim(),
       hasContact:     true,
     },
   },
+
+  // ── Sampel 51-52: kasus nyata dari Bug #1a/#1b (post 120183, 120184) ─────
+  {
+    id: 51,
+    text: "WE ARE HIRING — Purchasing Interior\n\nCasa Welle Interior Design membuka kesempatan untuk bergabung sebagai Purchasing Interior di area Gading Serpong. Cocok buat kamu yang teliti, komunikatif, dan paham material interior maupun sipil.\n\nKualifikasi:\n* Lulusan SMK atau S1 Desain Interior, Arsitektur, DPIB, atau jurusan terkait\n* Mampu membaca gambar kerja serta memahami material interior\n* Memahami gambar AutoCAD dan model 3D SketchUp\n* Memahami alur pembelian material interior dan sipil\n* Menguasai Excel atau Google Sheets\n* Teliti dan komunikatif\n\nTugas Utama:\n* Menghitung volume pekerjaan dan menyusun RAB\n* Membandingkan penawaran supplier dan memantau proses pembelian\n\nKirimkan CV terbaikmu ke wa.me/6285111236522. Jangan lupa tag atau share ke temanmu yang sesuai dengan posisi ini!\n\n--- [OCR] ---\n\nWE ARE\nG\nCASA WELLE\n-INTERIOR DESIGN\nHIRING\nPurchasing Interior\nLokasi: Area Gading Serpong\nKUALIFIKASI\nLulusan SMK atau S1 Desain Interior,\nArsitektur, DPiB, atau jurusan terkait\nBisa membaca gambar kerja dan\nmemahami material interior\nMemahami gambar AutoCAD dan\nmodel 3D SketchUp\nMemahami proses pembelian\nmaterial interior dan sipil\nMampu menggunakan Excel atau\nGoogle Sheets\nTeliti dan komunikatif\nTUGAS UTAMA\nHitung volume pekerjaan dan susun RAB\nBandingkan penawaran supplier dan\npantau pembelian\nKirim CV ke\n+62 851-1123-6522",
+    expected: {
+      jobTitle: "Purchasing Interior",
+      category: null,
+      locationCity: "Gading Serpong",
+      employmentType: null,
+      hasCompany: true,
+      hasSalary: false,
+      hasContact: true,
+    },
+  },
+  {
+    id: 52,
+    text: "Urgently Need!\nPT Transcon Indonesia’s open hiring for :\n1. Warehouse Supervisor\n2. IT Support\n3. Admin Warehouse (PLB)\n4. Operator Forklift (Tallyman)\n5. Dinas Luar (Operasional)\n6. ⁠civil & yard building staff\n\nSend CV to :\nhttps://bit.ly/ApplyTCI2026\n\n#lokerjakarta\n#lokerjabodetabek\n#lokerlogistik\n\n--- [OCR] ---\n\nPUSAT\nLEGISTIK\nBERIKAT\nTRANSCON\nINDONESIA\nWE ARE HIRING\nLETS JOIN OUR TEAM\nWAREHOUSE SUPERVISOR\nADMIN WAREHOUSE (PLB)\nPendidikan min S1 Teknik Industri/Logistic\nPendidikan min S1 Eksakta (Sains)/Logistik\nPengalaman minimal 2 tahun sebagai Warehouse\nBerpengalaman sebagai Admin Gudang Pabeanan\nSupervisor/Koordinator\n(PLB, TPP. TPS) menjadi nilai tambah\nPengalaman mengelola gudang PLB/ sparepart heavy\nMenguasai sistem WMs & Teknologi Al\nequiment dengan jumlah SKU yang tinggi\nTerbiasa menganalisis detail data inventory/stock\nMemahami proses inbound, outbound, put away,\ndengan teliti\npicking, packing, dan stock movement\nMenguasai inventory control, cycle count, stock opname,\nMenguasai Microsoft Excel level mahir/advanced\ndan analisis selisih stok\n(formula lanjutan, pivot table, dil)\nTerbiasa menggunakan Warehouse Management System\nTeliti, disiplin, dan mampu bekerja dengan\n(WMS), Microsoft Excel & Teknologi Al\ntarget/deadline\nMemiliki kemampuan leadership, problem solving,\nMampu bekerja dalam tim maupun individu\nkomunikasi, dan koordinasi yang baik.\nMemahami regulasi kepabeanan menjadi nilai plus\nIT SUPPORT\nOPERATOR FORKLIFT (TALLYMAN)\nPendidikan min S1 Sistem Informatika/Komputer\nPendidikan min SMA/SMK\nPengalaman min 1 tahun di bidang IT Support/Help Desk\nPengalaman min 1 thn sebagai Tallyman/Checker\nMemahami dasar-dasar perangkat keras dan jaringan\nInbound/Outbound Gudang\nTerbiasa melakukan troubleshooting sistem CcTV dan\nMenguasai Inventory Stock Control & Stock Opname\nperangkat IT (Laptop/PC/Printer)\nmenggunakan WMS\nMemahami prinsip keamanan data dan sistem, serta\nTeliti, disiplin, dan mampu bekerja dalam tim maupun\ndokumentasi dan pelaporan insiden secara detail\nindividu\nKemampuan analisis masalah dan problem-solving yang\nsistematis\nMemiliki pengalaman dan terbiasa mengoperasikan\nDisiplin waktu, terorganisir, dan mampu menangani\nCounterbalance dan Reachtruck\nmultiple tickets secara bersamaan\nMemiliki SiO Forklift aktif\nCIVIL & YARD BUILDING STAFF\nDINAS LUAR (OPERASIONAL)\nPendidikan min S1 Teknik Sipil max 35 tahun\nPendidikan min SMA/SMK\nPengalaman min 1 tahun posisi yang sama\nPengalaman min 1 tahun pada posisi yang sama\nMenguasai Basic Technical & Maintenance Administration\nMemiliki pengalaman penarikan Import dan Export Container\n(yard, building, heavy equipment)\ndari/ke TPS di Port Lini 1 & Lini 2\nMemahami proses inbound, outbound, pengecekan fisik\nMemiliki Basic Understanding of Construction & Logistics\nbarang, dan administrasi penarikan barang dari\nOperations\npelabuhan/airport\nMemiliki Basic Microsoft Excel, Al, AutoCAD & SketchUp for\nMemahami dokumen operasional seperti BL, Invoice, Packing\nTechnical Support\nList, SP2, dan port charge\nMemahami tata cara pengawasan project\nSiap bekerja mobile di lapangan, termasuk area pelabuhan,\nMampu berkomunikasi dan berkoordinasi dengan baik\nbandara, dan warehouse\nSEND YOUR CV AND\nPORTOFOLIO AT:\nPENEMPATAN:\nScan QR Barcode/Link Berikut\nJAKARTA\nhttps://bit.ly/ApplyTCi2026\n@transcon.indonesia\nwww.transcon-indonesia.com",
+    expected: {
+      jobTitle: "Warehouse Supervisor",
+      category: "gudang",
+      locationCity: "Jakarta",
+      employmentType: null,
+      hasCompany: true,
+      hasSalary: false,
+      hasContact: true,
+    },
+  },
 ];
