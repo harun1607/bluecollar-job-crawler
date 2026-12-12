@@ -15,12 +15,14 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/papaparse": "^5.5.2",
+    "@types/pg": "^8.23.1",
     "papaparse": "^5.7.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   },
   "dependencies": {
     "dotenv": "^18.0.10",
+    "pg": "^8.23.1",
     "telegram": "^2.26.22"
   }
 }

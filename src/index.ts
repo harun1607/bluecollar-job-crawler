@@ -31,6 +31,7 @@ import { Deduplicator } from "./deduplicator.ts";
 // ---------------------------------------------------------------------------
 
 import { open, unlink } from "node:fs/promises";
+import { unlinkSync }   from "node:fs";
 import { resolve }      from "node:path";
 
 const LOCK_FILE = resolve("data/.crawler.lock");
@@ -63,7 +64,7 @@ async function releaseLock(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
-  // â”€â”€ Lock 
+  //  Lock 
   const locked = await acquireLock();
   if (!locked) {
     console.error(
@@ -80,7 +81,6 @@ async function main(): Promise<void> {
     // "exit" harus synchronous â€” gunakan fs.unlinkSync
   process.on("exit", () => {
     try {
-      const { unlinkSync } = require("node:fs");
       unlinkSync(LOCK_FILE);
     } catch { /* sudah tidak ada, tidak masalah */ }
   });
@@ -89,7 +89,7 @@ async function main(): Promise<void> {
 
   const startTime = new Date();
 
-  // â”€â”€ Config 
+  //  Config 
   let config;
   try {
     config = await loadConfig();
@@ -99,7 +99,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // â”€â”€ Logger 
+  //  Logger 
   const log = createLogger({
     logFile:  `logs/crawler-${startTime.toISOString().slice(0, 10)}.log`,
     minLevel: (process.env.LOG_LEVEL as "DEBUG" | "INFO" | undefined) ?? "INFO",
@@ -110,7 +110,7 @@ async function main(): Promise<void> {
     totalChannels:  config.channels.length,
   });
 
-  // â”€â”€ Checkpoint 
+  //  Checkpoint 
   const checkpoint = new CheckpointManager(config.storage.checkpointFile);
   try {
     await checkpoint.load();
@@ -408,8 +408,8 @@ async function main(): Promise<void> {
     const outputPath = `${config.storage.csvOutputDir}/jobs-${date}.csv`;
 
     try {
-      await writeJobPostingsCsv(acceptedRows, outputPath);
-      log.info("orchestrator", `CSV ditulis: ${outputPath}`, {
+      const writtenPath = await writeJobPostingsCsv(acceptedRows, outputPath);
+      log.info("orchestrator", `CSV ditulis: ${writtenPath}`, {
         rowCount: acceptedRows.length,
       });
     } catch (err) {
@@ -466,7 +466,7 @@ async function main(): Promise<void> {
   process.exit(hasError ? 1 : 0);
 }
 
-// â”€â”€ Run 
+//  Run 
 main().catch(async (err) => {
   console.error("[orchestrator] Error tidak tertangani:", err);
   await releaseLock();
