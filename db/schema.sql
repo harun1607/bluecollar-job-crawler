@@ -231,3 +231,28 @@ CREATE INDEX IF NOT EXISTS raw_job_postings_city_idx           ON raw_job_postin
 CREATE INDEX IF NOT EXISTS raw_job_postings_review_status_idx  ON raw_job_postings (review_status);
 CREATE INDEX IF NOT EXISTS raw_job_postings_job_post_idx       ON raw_job_postings (job_post_id);
 CREATE INDEX IF NOT EXISTS crawl_runs_source_started_idx       ON crawl_runs (source, started_at DESC);
+
+-- ---------------------------------------------------------------------------
+-- Alur pemeriksaan di CMS: staging juga menerima data yang belum lengkap
+-- ---------------------------------------------------------------------------
+-- Postingan yang judul atau kategorinya belum bisa ditentukan crawler tetap disimpan
+-- (review_reasons berisi alasannya) supaya kurator bisa melengkapinya.
+-- job_posts tetap mewajibkan title dan category, jadi data final selalu lengkap.
+ALTER TABLE raw_job_postings ALTER COLUMN title    DROP NOT NULL;
+ALTER TABLE raw_job_postings ALTER COLUMN category DROP NOT NULL;
+
+-- Alasan crawler menandai postingan perlu diperiksa. Array kosong = data lengkap.
+ALTER TABLE raw_job_postings ADD COLUMN IF NOT EXISTS review_reasons TEXT[] NOT NULL DEFAULT '{}';
+-- Catatan kurator, mis. alasan menolak (review_status = 'invalid').
+ALTER TABLE raw_job_postings ADD COLUMN IF NOT EXISTS review_note TEXT;
+-- Identitas kurator (teks bebas, sesuaikan dengan sistem pengguna CMS).
+ALTER TABLE raw_job_postings ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
+
+-- Postingan baru boleh dinyatakan 'valid' hanya kalau judul dan kategorinya sudah terisi.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'raw_job_postings_valid_complete_check') THEN
+        ALTER TABLE raw_job_postings ADD CONSTRAINT raw_job_postings_valid_complete_check
+            CHECK (review_status <> 'valid' OR (title IS NOT NULL AND category IS NOT NULL));
+    END IF;
+END $$;

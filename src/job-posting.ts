@@ -31,6 +31,17 @@ export interface JobPosting {
   crawled_at: string;
 }
 
+/**
+ * Baris untuk tabel staging raw_job_postings. Sama dengan JobPosting, tetapi title dan category
+ * boleh kosong (data yang perlu dilengkapi kurator) dan membawa alasan pemeriksaan.
+ * JobPosting tetap dipakai untuk CSV karena kontrak CSV mewajibkan keduanya.
+ */
+export interface StagedPosting extends Omit<JobPosting, "title" | "category"> {
+  title: string | null;
+  category: Category | null;
+  review_reasons?: string[];
+}
+
 export const CSV_COLUMNS: (keyof JobPosting)[] = [
   "source", "source_url", "source_post_id", "dedupe_hash", "title", "company_name", "category",
   "employment_type", "location_city", "location_province", "salary_min", "salary_max", "salary_period",
@@ -42,4 +53,13 @@ const normalize = (value: string | undefined) => (value ?? "").toLowerCase().rep
 export function dedupeHash(p: Pick<JobPosting, "source" | "title" | "company_name" | "location_city">): string {
   const key = [p.source, p.title, p.company_name, p.location_city].map(normalize).join("|");
   return createHash("sha256").update(key).digest("hex");
+}
+
+/**
+ * Hash untuk baris yang judulnya belum diketahui. Hash semantik (dedupeHash) tidak bisa dipakai,
+ * karena dua postingan berbeda tanpa judul akan menghasilkan hash yang sama dan salah satunya hilang.
+ * Di sini kuncinya adalah link postingan aslinya.
+ */
+export function reviewDedupeHash(source: Source, sourceUrl: string): string {
+  return createHash("sha256").update(["review", source, sourceUrl].join("|")).digest("hex");
 }
