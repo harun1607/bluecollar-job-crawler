@@ -65,7 +65,8 @@ export interface TelegramMessagesClient {
 export class TelegramCollector {
   private client: TelegramClient | null = null;
   private connected = false;
-
+  private lastRequestAt = 0;
+  
   constructor(
     private readonly config: AppConfig,
     private readonly checkpoint: CheckpointManager,
@@ -187,8 +188,11 @@ export class TelegramCollector {
     let hasMore = true;
     let limitReached = false;
 
+
+    
     try {
       while (hasMore) {
+      
         const rawBatch = await this.fetchRawBatch(channel.username, offsetId, batchSize);
 
         if (rawBatch.length === 0) {
@@ -261,6 +265,12 @@ export class TelegramCollector {
     return messages;
   }
 
+  private async throttle(): Promise<void> {
+    const minGap = Math.max(1000, this.config.crawler.requestDelayMs);
+    const wait = this.lastRequestAt + minGap - Date.now();
+    if (wait > 0) await this.sleep(wait);
+    this.lastRequestAt = Date.now();
+  }
   // ---------------------------------------------------------------------------
   // Fetch batch dari Telegram API
   // ---------------------------------------------------------------------------
@@ -279,12 +289,13 @@ export class TelegramCollector {
     if (!client) throw new Error("Client belum diinisialisasi.");
 
     return this.withRetry(
-      () =>
-        client.getMessages(`@${channelUsername}`, {
+      async () => {
+        await this.throttle();
+        return client.getMessages(`@${channelUsername}`, {
           limit,
           offsetId: offsetId === 0 ? undefined : offsetId,
-          // Ambil dari terbaru ke lama (default GramJS)
-        }),
+        });
+      },
       `fetchBatch:${channelUsername}:offset=${offsetId}`
     );
   }

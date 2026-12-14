@@ -114,6 +114,7 @@ async function loadChannels(filePath: string): Promise<TelegramChannel[]> {
     }
 
     const channels: TelegramChannel[] = [];
+    const seen = new Set<string>();
 
     for (const item of parsed) {
       if (
@@ -130,10 +131,19 @@ async function loadChannels(filePath: string): Promise<TelegramChannel[]> {
       }
 
       const ch = item as Record<string, unknown>;
+      const username = (ch.username as string).trim().replace(/^@/, "");
+      const key = username.toLowerCase();
+
+      if (seen.has(key)) {
+        console.warn(`[config] Channel duplikat diabaikan: ${username}`);
+        continue;
+      }
+      seen.add(key);
+
       channels.push({
-        username: (ch.username as string).trim().replace(/^@/, ""),
-        label:    ch.label as string,
-        active:   ch.active as boolean,
+        username,
+        label:  ch.label as string,
+        active: ch.active as boolean,
       });
     }
 

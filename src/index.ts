@@ -279,7 +279,7 @@ async function main(): Promise<void> {
       processedSinceSave++;
 
       if (unit.members.length > 1) {
-        msgLog.debug("orchestrator", "Album terdeteksi, digabung jadi satu posting.", {
+        msgLog.info("orchestrator", "Album terdeteksi, digabung jadi satu posting.", {
           groupedId: unit.primary.groupedId,
           memberIds: unit.members.map((m) => m.messageId),
         });
