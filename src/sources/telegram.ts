@@ -40,7 +40,8 @@ export interface RawTelegramMessage {
   messageDate: Date;
   editDate: Date | null;
   mediaType: string | null;
-  sourceUrl: string;
+  sourceUrl: string; 
+  groupedId: string | null;
   apiMessage: Api.Message;
 }
 
@@ -314,6 +315,10 @@ export class TelegramCollector {
     // Tentukan tipe media
     const mediaType = this.detectMediaType(msg);
 
+    // ID album — beberapa foto yang dikirim sekaligus dalam satu postingan
+    // (mis. poster 2-3 halaman) berbagi nilai ini. null = bukan album.
+    const groupedId = msg.groupedId != null ? String(msg.groupedId) : null;
+
     // Build source URL
     const sourceUrl = `https://t.me/${channel.username}/${msg.id}`;
 
@@ -329,6 +334,7 @@ export class TelegramCollector {
       editDate:    msg.editDate ? new Date(msg.editDate * 1000) : null,
       mediaType,
       sourceUrl,
+      groupedId,
       apiMessage: msg,
     };
   }

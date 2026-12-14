@@ -1,5 +1,5 @@
 ﻿/**
- * Orchestrator utama â€” entry point crawler.
+ * Orchestrator utama — entry point crawler.
  * Menyatukan semua modul: config, logger, checkpoint,
  * collector, extractor, normalizer, validator, dan CSV writer.
  *
@@ -10,24 +10,26 @@ import { loadConfig }          from "./config.ts";
 import { createLogger }        from "./logger.ts";
 import { CheckpointManager }   from "./checkpoint.ts";
 import { TelegramCollector }   from "./sources/telegram.ts";
+import type { RawTelegramMessage } from "./sources/telegram.ts";
 import { extractJobInfo }      from "./extractor.ts";
 import { normalizeJob }        from "./normalizer.ts";
 import { validateJob, statusLabel } from "./validator.ts";
 import { writeJobPostingsCsv } from "./csv.ts";
 import { dedupeHash }          from "./job-posting.ts";
 import type { JobPosting }     from "./job-posting.ts";
-import type { ExecutionSummary } from "./logger.ts";
+import type { ExecutionSummary, MessageLogger } from "./logger.ts";
 import "dotenv/config"; //untuk mengambil env
 import { MediaDownloader }   from "./media/media-downloader.ts";
 import { MediaRegistry }     from "./media/media-registry.ts";
 import { validateMediaFile } from "./media/media-validator.ts";
 import { runOcr, skipOcr, initOcr, disposeOcr } from "./ocr/ocr-service.ts";
 import { combineTexts }      from "./media/text-combiner.ts";
+import { groupIntoUnits }    from "./media/album-grouping.ts";
 import { TelegramClient } from "telegram";
 import { Deduplicator } from "./deduplicator.ts";
 
 // ---------------------------------------------------------------------------
-// Lock â€” cegah dua proses jalan bersamaan
+// Lock — cegah dua proses jalan bersamaan
 // ---------------------------------------------------------------------------
 
 import { open, unlink } from "node:fs/promises";
@@ -60,6 +62,63 @@ async function releaseLock(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// Proses download + OCR untuk SATU pesan (dipakai untuk pesan tunggal
+// maupun untuk tiap anggota album — lihat groupIntoUnits()).
+// ---------------------------------------------------------------------------
+
+async function processMediaForMessage(
+  raw: RawTelegramMessage,
+  mediaRegistry: MediaRegistry,
+  mediaDownloader: MediaDownloader,
+  msgLog: MessageLogger
+): Promise<string | null> {
+  const cached = mediaRegistry.get(raw.channelUsername, raw.messageId);
+
+  if (cached?.ocrResult) {
+    msgLog.debug("orchestrator", "OCR dari cache, download dan OCR dilewati.");
+    return cached.ocrResult.ocrText;
+  }
+
+  try {
+    const downloadResult = await mediaDownloader.downloadPhoto(
+      raw.apiMessage,
+      raw.channelUsername
+    );
+
+    if (!downloadResult) return null;
+
+    const mediaValidation = await validateMediaFile(
+      downloadResult.filePath,
+      downloadResult.mediaInfo.mimeType
+    );
+
+    if (!mediaValidation.valid) {
+      skipOcr(downloadResult.mediaInfo, mediaValidation.reason ?? "invalid");
+      return null;
+    }
+
+    const ocrResult = await runOcr(downloadResult.filePath, downloadResult.mediaInfo);
+
+    if (ocrResult.ocrStatus === "success") {
+      mediaRegistry.set({
+        messageId:       raw.messageId,
+        channelUsername: raw.channelUsername,
+        filePath:        downloadResult.filePath,
+        ocrResult,
+        processedAt:     new Date().toISOString(),
+      });
+    }
+
+    return ocrResult.ocrText;
+  } catch (ocrErr) {
+    msgLog.warn("orchestrator", "OCR gagal, lanjut dengan teks Telegram.", {
+      error: ocrErr instanceof Error ? ocrErr.message : String(ocrErr),
+    });
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
@@ -78,7 +137,7 @@ async function main(): Promise<void> {
   const cleanup = async () => {
     await releaseLock();
   };
-    // "exit" harus synchronous â€” gunakan fs.unlinkSync
+    // "exit" harus synchronous — gunakan fs.unlinkSync
   process.on("exit", () => {
     try {
       unlinkSync(LOCK_FILE);
@@ -207,71 +266,56 @@ async function main(): Promise<void> {
       continue;
     }
 
-    // Proses pesan satu per satu â€” urut dari terlama ke terbaru
+    // Kelompokkan pesan: album (groupedId sama) digabung jadi satu unit,
+    // pesan biasa tetap jadi unit sendiri. Lihat album-grouping.ts.
+    const units = groupIntoUnits(rawMessages);
+
+    // Proses unit satu per satu — urut dari terlama ke terbaru
     let lastSuccessfulId = checkpoint.getLastMessageId(channel.username);
     let processedSinceSave = 0;
 
-    for (const raw of rawMessages) {
-      const msgLog = chLog.forMessage(raw.messageId);
-            processedSinceSave++;
+    for (const unit of units) {
+      const msgLog = chLog.forMessage(unit.primary.messageId);
+      processedSinceSave++;
+
+      if (unit.members.length > 1) {
+        msgLog.debug("orchestrator", "Album terdeteksi, digabung jadi satu posting.", {
+          groupedId: unit.primary.groupedId,
+          memberIds: unit.members.map((m) => m.messageId),
+        });
+      }
 
       try {
-        const telegramText = raw.fullText ?? raw.text ?? raw.caption ?? null;
+        // Kumpulkan teks Telegram (biasanya cuma satu anggota yang punya
+        // caption) dan hasil OCR dari SEMUA anggota album, urut messageId.
+        const telegramTextParts: string[] = [];
+        const ocrTextParts: string[] = [];
 
-        let ocrText: string | null = null;
+        for (const member of unit.members) {
+          const memberText = member.fullText ?? member.text ?? member.caption ?? null;
+          if (memberText && !telegramTextParts.includes(memberText)) {
+            telegramTextParts.push(memberText);
+          }
 
-        if (raw.mediaType === "photo" || raw.mediaType === "document") {
-          const cached = mediaRegistry.get(raw.channelUsername, raw.messageId);
-
-          if (cached?.ocrResult) {
-            ocrText = cached.ocrResult.ocrText;
-            msgLog.debug("orchestrator", "OCR dari cache, download dan OCR dilewati.");
-          } else {
-            try {
-              const downloadResult = await mediaDownloader.downloadPhoto(
-                raw.apiMessage,
-                raw.channelUsername
-              );
-
-              if (downloadResult) {
-                const mediaValidation = await validateMediaFile(
-                  downloadResult.filePath,
-                  downloadResult.mediaInfo.mimeType
-                );
-
-                if (mediaValidation.valid) {
-                  const ocrResult = await runOcr(
-                    downloadResult.filePath,
-                    downloadResult.mediaInfo
-                  );
-                  ocrText = ocrResult.ocrText;
-
-                  if (ocrResult.ocrStatus === "success") {
-                    mediaRegistry.set({
-                      messageId:       raw.messageId,
-                      channelUsername: raw.channelUsername,
-                      filePath:        downloadResult.filePath,
-                      ocrResult,
-                      processedAt:     new Date().toISOString(),
-                    });
-                  }
-                } else {
-                  skipOcr(downloadResult.mediaInfo, mediaValidation.reason ?? "invalid");
-                }
-              }
-            } catch (ocrErr) {
-              msgLog.warn("orchestrator", "OCR gagal, lanjut dengan teks Telegram.", {
-                error: ocrErr instanceof Error ? ocrErr.message : String(ocrErr),
-              });
-            }
+          if (member.mediaType === "photo" || member.mediaType === "document") {
+            const memberOcrText = await processMediaForMessage(
+              member,
+              mediaRegistry,
+              mediaDownloader,
+              msgLog
+            );
+            if (memberOcrText) ocrTextParts.push(memberOcrText);
           }
         }
+
+        const telegramText = telegramTextParts.length > 0 ? telegramTextParts.join("\n\n") : null;
+        const ocrText      = ocrTextParts.length > 0 ? ocrTextParts.join("\n\n") : null;
 
         const combined = combineTexts(telegramText, ocrText);
 
         if (!combined) {
-          msgLog.debug("orchestrator", "Pesan tanpa teks, dilewati.");
-          lastSuccessfulId = raw.messageId;
+          msgLog.debug("orchestrator", "Posting tanpa teks, dilewati.");
+          lastSuccessfulId = unit.lastMessageId;
           continue;
         }
 
@@ -307,7 +351,7 @@ async function main(): Promise<void> {
             if (deduplicator.has(hash)) {
               msgLog.debug("orchestrator", "Duplikat (cross-run), dilewati.");
               counters.duplicates++;
-              lastSuccessfulId = raw.messageId;
+              lastSuccessfulId = unit.lastMessageId;
               continue;
             }
 
@@ -315,8 +359,8 @@ async function main(): Promise<void> {
 
             const posting: JobPosting = {
               source:            "telegram",
-              source_url:        raw.sourceUrl,
-              source_post_id:    String(raw.messageId),
+              source_url:        unit.primary.sourceUrl,
+              source_post_id:    String(unit.primary.messageId),
               dedupe_hash:       hash,
               title:             normalized.jobTitle,
               company_name:      normalized.companyName ?? undefined,
@@ -330,7 +374,7 @@ async function main(): Promise<void> {
               requirements:      normalized.requirements ?? undefined,
               apply_contact:     normalized.applyContact ?? undefined,
               raw_text:          normalized.normalizedText,
-              posted_at:         raw.messageDate.toISOString(),
+              posted_at:         unit.primary.messageDate.toISOString(),
               crawled_at:        new Date().toISOString(),
             };
 
@@ -342,7 +386,7 @@ async function main(): Promise<void> {
         if (validation.status === "review") {
           counters.review++;
           chLog.info("orchestrator", "Masuk review.", {
-            messageId: raw.messageId,
+            messageId: unit.primary.messageId,
             reasons:   validation.reasons,
           });
         }
@@ -351,17 +395,17 @@ async function main(): Promise<void> {
           counters.rejected++;
         }
 
-        lastSuccessfulId = raw.messageId;
+        lastSuccessfulId = unit.lastMessageId;
 
       } catch (err) {
         counters.failed++;
         msgLog.error(
           "orchestrator",
-          "Gagal memproses pesan. Checkpoint tidak maju.",
+          "Gagal memproses posting. Checkpoint tetap maju.",
           err
         );
-        // Tetap majukan â€” pesan yang error tidak perlu diulang
-        lastSuccessfulId   = raw.messageId;
+        // Tetap majukan — unit yang error tidak perlu diulang
+        lastSuccessfulId   = unit.lastMessageId;
         processedSinceSave++;
       }
 
@@ -376,10 +420,10 @@ async function main(): Promise<void> {
           msgLog.debug("orchestrator", `Checkpoint berkala disimpan: ${lastSuccessfulId}`);
         } catch (cpErr) {
           msgLog.error("orchestrator", "Gagal simpan checkpoint berkala.", cpErr);
-          // Lanjut â€” checkpoint akhir channel tetap akan dicoba
+          // Lanjut — checkpoint akhir channel tetap akan dicoba
         }
       }
-    } // end for rawMessages
+    } // end for units
 
     try {
       await mediaRegistry.flush();
@@ -387,14 +431,14 @@ async function main(): Promise<void> {
       chLog.error("orchestrator", "Gagal simpan media registry.", err);
     }
 
-    // Simpan checkpoint per channel setelah semua pesan selesai
+    // Simpan checkpoint per channel setelah semua unit selesai
     if (lastSuccessfulId > checkpoint.getLastMessageId(channel.username)) {
       try {
         await checkpoint.commit(channel.username, lastSuccessfulId);
         chLog.info("orchestrator", `Checkpoint disimpan: ${lastSuccessfulId}`);
       } catch (err) {
         chLog.error("orchestrator", "Gagal simpan checkpoint.", err);
-        // Data tetap ditulis ke CSV â€” hanya checkpoint yang gagal
+        // Data tetap ditulis ke CSV — hanya checkpoint yang gagal
       }
     }
   } // end for activeChannels
@@ -416,7 +460,7 @@ async function main(): Promise<void> {
       log.error("orchestrator", "Gagal tulis CSV.", err);
     }
   } else {
-    log.info("orchestrator", "Tidak ada data accepted â€” CSV tidak dibuat.");
+    log.info("orchestrator", "Tidak ada data accepted — CSV tidak dibuat.");
   }
 
     //  Flush deduplicator 
