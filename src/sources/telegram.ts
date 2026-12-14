@@ -44,6 +44,19 @@ export interface RawTelegramMessage {
   apiMessage: Api.Message;
 }
 
+/**
+ * Subset minimal dari TelegramClient yang dipakai collector untuk
+ * mengambil pesan. Dipisahkan sebagai interface supaya bisa diganti
+ * dengan client tiruan saat pengujian (lihat `testClient` di konstruktor
+ * TelegramCollector). TelegramClient asli otomatis cocok dengan ini.
+ */
+export interface TelegramMessagesClient {
+  getMessages(
+    entity: string,
+    params: { limit: number; offsetId?: number }
+  ): Promise<Api.Message[]>;
+}
+
 // ---------------------------------------------------------------------------
 // TelegramCollector
 // ---------------------------------------------------------------------------
@@ -55,7 +68,13 @@ export class TelegramCollector {
   constructor(
     private readonly config: AppConfig,
     private readonly checkpoint: CheckpointManager,
-    private readonly log: Logger
+    private readonly log: Logger,
+    /**
+     * HANYA untuk pengujian. Jika diisi, dipakai menggantikan client
+     * GramJS asli dan `connect()`/`assertConnected()` dilewati. Jangan
+     * diisi di kode produksi (index.ts) — biarkan undefined.
+     */
+    private readonly testClient?: TelegramMessagesClient
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -139,32 +158,51 @@ export class TelegramCollector {
   async collectChannel(channel: TelegramChannel): Promise<RawTelegramMessage[]> {
     this.assertConnected();
 
-    const chLog      = this.log.forChannel(channel.username);
-    const lastId     = this.checkpoint.getLastMessageId(channel.username);
-    const { batchSize, requestDelayMs } = this.config.crawler;
+    const chLog  = this.log.forChannel(channel.username);
+    const lastId = this.checkpoint.getLastMessageId(channel.username);
+    const { batchSize, requestDelayMs, maxMessagesPerChannel, fetchOrder } =
+      this.config.crawler;
+
+    // maxMessagesPerChannel = 0 berarti tanpa batas (default produksi).
+    const limitEnabled = maxMessagesPerChannel > 0;
+    // "oldest" (default): berhenti di checkpoint, aman untuk produksi.
+    // "latest": abaikan checkpoint, ambil N pesan terbaru — untuk
+    // sampling/test. CATATAN: jika checkpoint tetap di-commit setelah run
+    // "latest", run "oldest" berikutnya bisa melompati pesan di antara
+    // checkpoint lama dan jendela sampel ini. Keputusan commit checkpoint
+    // ada di index.ts, bukan di sini.
+    const respectCheckpoint = fetchOrder === "oldest";
 
     chLog.info("collector", "Mulai ambil pesan.", {
       lastMessageId: lastId,
       batchSize,
+      fetchOrder,
+      maxMessagesPerChannel: limitEnabled ? maxMessagesPerChannel : "tanpa batas",
     });
 
     const messages: RawTelegramMessage[] = [];
     let offsetId = 0; // GramJS: 0 = mulai dari pesan terbaru
     let totalFetched = 0;
     let hasMore = true;
+    let limitReached = false;
 
     try {
       while (hasMore) {
-        const batch = await this.fetchBatch(channel.username, offsetId, batchSize);
+        const rawBatch = await this.fetchRawBatch(channel.username, offsetId, batchSize);
 
-        if (batch.length === 0) {
+        if (rawBatch.length === 0) {
           hasMore = false;
           break;
         }
 
-        for (const msg of batch) {
+        // Buang pesan layanan (pin, join, dll) dari HASIL, tapi batch
+        // mentah tetap dipakai untuk menentukan offset halaman berikutnya
+        // dan apakah halaman ini penuh — lihat catatan di bawah.
+        const textMessages = rawBatch.filter((m) => this.isRegularMessage(m));
+
+        for (const msg of textMessages) {
           // Hanya ambil pesan yang lebih baru dari checkpoint
-          if (msg.id <= lastId) {
+          if (respectCheckpoint && msg.id <= lastId) {
             hasMore = false;
             break;
           }
@@ -175,11 +213,28 @@ export class TelegramCollector {
             totalFetched++;
           }
 
-          offsetId = msg.id;
+          if (limitEnabled && totalFetched >= maxMessagesPerChannel) {
+            limitReached = true;
+            hasMore = false;
+            break;
+          }
         }
 
-        // Jeda antar batch untuk hormati rate limit
-        if (hasMore && batch.length === batchSize) {
+        // Majukan offset dari pesan MENTAH terakhir di batch (termasuk
+        // pesan layanan). Jika ini hanya diambil dari pesan hasil filter,
+        // dan akhir batch kebetulan semuanya pesan layanan, offsetId tidak
+        // maju dan request berikutnya bisa meminta halaman yang sama lagi.
+        const lastRawMessage = rawBatch.at(-1);
+        if (lastRawMessage) {
+          offsetId = lastRawMessage.id;
+        }
+
+        // Jeda antar batch untuk hormati rate limit.
+        // PENTING: bandingkan dengan panjang batch MENTAH, bukan hasil
+        // filter. Satu pesan layanan di antara `batchSize` pesan tidak
+        // boleh dianggap "halaman tidak penuh" — itu membuat paginasi
+        // berhenti terlalu dini dan pesan yang lebih lama tidak terambil.
+        if (hasMore && rawBatch.length === batchSize) {
           await this.sleep(requestDelayMs);
         } else {
           hasMore = false;
@@ -199,6 +254,7 @@ export class TelegramCollector {
     chLog.info("collector", `Selesai. ${messages.length} pesan baru ditemukan.`, {
       lastMessageId: lastId,
       newestMessageId: messages.at(-1)?.messageId ?? lastId,
+      limitReached,
     });
 
     return messages;
@@ -208,27 +264,32 @@ export class TelegramCollector {
   // Fetch batch dari Telegram API
   // ---------------------------------------------------------------------------
 
-  private async fetchBatch(
+  /**
+   * Ambil satu halaman pesan MENTAH (belum difilter tipe) dari Telegram API.
+   * Pemanggil bertanggung jawab memfilter & menentukan offset halaman
+   * berikutnya — lihat `collectChannel`.
+   */
+  private async fetchRawBatch(
     channelUsername: string,
     offsetId: number,
     limit: number
   ): Promise<Api.Message[]> {
-    if (!this.client) throw new Error("Client belum diinisialisasi.");
+    const client = this.testClient ?? this.client;
+    if (!client) throw new Error("Client belum diinisialisasi.");
 
-    const result = await this.withRetry(
+    return this.withRetry(
       () =>
-        this.client!.getMessages(`@${channelUsername}`, {
+        client.getMessages(`@${channelUsername}`, {
           limit,
           offsetId: offsetId === 0 ? undefined : offsetId,
           // Ambil dari terbaru ke lama (default GramJS)
         }),
       `fetchBatch:${channelUsername}:offset=${offsetId}`
     );
+  }
 
-    // Filter hanya tipe Message (bukan MessageService dll)
-    return result.filter(
-      (m): m is Api.Message => m.className === "Message"
-    );
+  private isRegularMessage(msg: Api.Message): boolean {
+    return (msg as { className?: string }).className === "Message";
   }
 
   // ---------------------------------------------------------------------------
@@ -347,11 +408,32 @@ export class TelegramCollector {
     throw lastError;
   }
 
+  /**
+   * Deteksi FloodWait dari Telegram.
+   *
+   * GramJS melempar error dengan pesan seperti
+   * "A wait of N seconds is required" dan menyimpan N pada properti
+   * `.seconds` milik exception — bukan sebagai teks "FLOOD_WAIT_N".
+   * Sebelumnya kode ini hanya mencari teks "FLOOD_WAIT_N" yang tidak
+   * pernah cocok, sehingga FloodWait panjang tidak dihormati.
+   *
+   * Properti `.seconds` dibaca lebih dulu. Parsing teks lama dipertahankan
+   * sebagai fallback kalau suatu saat ada error FloodWait tanpa properti
+   * `.seconds` (mis. dari library/versi lain).
+   */
   private extractFloodWait(err: unknown): number {
+    if (err && typeof err === "object") {
+      const seconds = (err as { seconds?: unknown }).seconds;
+      if (typeof seconds === "number" && seconds > 0) {
+        return seconds;
+      }
+    }
+
     if (err instanceof Error && err.message.includes("FLOOD_WAIT_")) {
       const match = err.message.match(/FLOOD_WAIT_(\d+)/);
       if (match) return parseInt(match[1], 10);
     }
+
     return 0;
   }
 
@@ -364,6 +446,9 @@ export class TelegramCollector {
   }
 
   private assertConnected(): void {
+    // Client tiruan untuk pengujian tidak butuh connect().
+    if (this.testClient) return;
+
     if (!this.client || !this.connected) {
       throw new Error(
         "TelegramCollector belum terhubung. Panggil await collector.connect() dulu."

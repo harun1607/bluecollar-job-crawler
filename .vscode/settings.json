@@ -1,0 +1,4 @@
+{
+    "python.terminal.useEnvFile": true,
+    "js/ts.tsdk.path": "node_modules\\typescript"
+}
