@@ -97,7 +97,15 @@ async function processMediaForMessage(
       return null;
     }
 
-    const ocrResult = await runOcr(downloadResult.filePath, downloadResult.mediaInfo);
+  const ocrResult = await runOcr(downloadResult.filePath, downloadResult.mediaInfo);
+
+    if (ocrResult.ocrStatus !== "success") {
+      msgLog.warn("orchestrator", `OCR ${ocrResult.ocrStatus}, entry tidak disimpan ke registry.`, {
+        ocrStatus:     ocrResult.ocrStatus,
+        ocrConfidence: ocrResult.ocrConfidence,
+        failureReason: ocrResult.failureReason,
+      });
+    }
 
     if (ocrResult.ocrStatus === "success") {
       mediaRegistry.set({
@@ -109,7 +117,8 @@ async function processMediaForMessage(
       });
     }
 
-    return ocrResult.ocrText;
+  return ocrResult.ocrText;
+
   } catch (ocrErr) {
     msgLog.warn("orchestrator", "OCR gagal, lanjut dengan teks Telegram.", {
       error: ocrErr instanceof Error ? ocrErr.message : String(ocrErr),
