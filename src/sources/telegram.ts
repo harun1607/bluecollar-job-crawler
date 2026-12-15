@@ -174,6 +174,7 @@ export class TelegramCollector {
     // checkpoint lama dan jendela sampel ini. Keputusan commit checkpoint
     // ada di index.ts, bukan di sini.
     const respectCheckpoint = fetchOrder === "oldest";
+    const catchingUp = respectCheckpoint && lastId > 0;
 
     chLog.info("collector", "Mulai ambil pesan.", {
       lastMessageId: lastId,
@@ -218,7 +219,7 @@ export class TelegramCollector {
             totalFetched++;
           }
 
-          if (limitEnabled && totalFetched >= maxMessagesPerChannel) {
+          if (limitEnabled && !catchingUp && totalFetched >= maxMessagesPerChannel) {
             limitReached = true;
             hasMore = false;
             break;
@@ -256,13 +257,25 @@ export class TelegramCollector {
     // Urutkan dari terlama ke terbaru supaya checkpoint bisa maju urut
     messages.sort((a, b) => a.messageId - b.messageId);
 
-    chLog.info("collector", `Selesai. ${messages.length} pesan baru ditemukan.`, {
-      lastMessageId: lastId,
-      newestMessageId: messages.at(-1)?.messageId ?? lastId,
-      limitReached,
-    });
+    let result = messages;
 
-    return messages;
+if (catchingUp && limitEnabled && messages.length > maxMessagesPerChannel) {
+  let end = maxMessagesPerChannel;
+  const groupedId = messages[end - 1].groupedId;
+  // Jangan potong album di tengah
+  while (groupedId && messages[end]?.groupedId === groupedId) end++;
+  result = messages.slice(0, end);
+  limitReached = end < messages.length;
+}
+
+  chLog.info("collector", `Selesai. ${result.length} pesan akan diproses.`, {
+    lastMessageId: lastId,
+    newestMessageId: result.at(-1)?.messageId ?? lastId,
+    backlog: messages.length - result.length,
+    limitReached,
+  });
+  
+  return result;
   }
 
   private async throttle(): Promise<void> {
