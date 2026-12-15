@@ -4,8 +4,8 @@ dist/
 .env.exxample
 data/output/
 data/raw/
-data/media/
-#data/output-test/
+#data/media/
+data/output-test/
 *.log
 channels.json
 data/checkpoint.json
