@@ -7,6 +7,7 @@
 --      job_post_benefits, job_post_apply_channels.
 --   2. Lapis staging (hasil crawling mentah): crawl_runs, raw_job_postings.
 --      Diisi crawler, dikurasi di CMS, lalu dipublikasikan ke job_posts.
+--   Ditambah akun CMS (cms_users) untuk login tim kurator.
 --
 -- File ini aman dijalankan berulang kali.
 
@@ -231,3 +232,34 @@ CREATE INDEX IF NOT EXISTS raw_job_postings_city_idx           ON raw_job_postin
 CREATE INDEX IF NOT EXISTS raw_job_postings_review_status_idx  ON raw_job_postings (review_status);
 CREATE INDEX IF NOT EXISTS raw_job_postings_job_post_idx       ON raw_job_postings (job_post_id);
 CREATE INDEX IF NOT EXISTS crawl_runs_source_started_idx       ON crawl_runs (source, started_at DESC);
+
+-- ---------------------------------------------------------------------------
+-- Akun CMS
+-- ---------------------------------------------------------------------------
+-- Akun tim yang boleh login ke bluecollar-job-cms. Tidak ada pendaftaran publik:
+-- akun dibuat oleh admin. Email dan nama adalah data pribadi, jadi jangan ditulis ke log,
+-- dan password_hash tidak boleh dikirim ke browser.
+
+CREATE TABLE IF NOT EXISTS cms_users (
+    id                  BIGSERIAL PRIMARY KEY,
+    -- Disimpan huruf kecil tanpa spasi di ujung, jadi UNIQUE otomatis tidak membedakan
+    -- huruf besar-kecil. Aplikasi menormalkan email sebelum INSERT dan saat login.
+    email               TEXT        NOT NULL UNIQUE
+                        CHECK (email = lower(btrim(email)) AND email LIKE '_%@_%._%'),
+    full_name           TEXT        NOT NULL CHECK (btrim(full_name) <> ''),
+    -- Hash argon2id atau bcrypt lengkap dengan parameternya. Password asli tidak pernah disimpan;
+    -- CHECK ini menolak nilai yang bukan hash.
+    password_hash       TEXT        NOT NULL CHECK (password_hash ~ '^\$(argon2id|2[aby])\$'),
+    role                TEXT        NOT NULL DEFAULT 'kurator' CHECK (role IN ('admin', 'kurator')),
+    -- Akun tidak dihapus supaya jejak siapa mengerjakan apa tetap ada. Akun nonaktif tidak bisa
+    -- login, dan session-nya ditolak pada request berikutnya.
+    is_active           BOOLEAN     NOT NULL DEFAULT true,
+    -- Session yang dibuat sebelum waktu ini ditolak, jadi ganti password mengakhiri semua session lama.
+    password_changed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- Batas percobaan login: naik setiap password salah, kembali 0 setelah login berhasil.
+    failed_login_count  INTEGER     NOT NULL DEFAULT 0 CHECK (failed_login_count >= 0),
+    locked_until        TIMESTAMPTZ,
+    last_login_at       TIMESTAMPTZ,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);

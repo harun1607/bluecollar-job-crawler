@@ -2,12 +2,13 @@
 
 Satu baris = satu lowongan. Kolom di bawah sama dengan kolom tabel staging `raw_job_postings` di [db/schema.sql](../db/schema.sql). Crawler menyimpannya langsung ke tabel itu. Ekspor CSV bersifat opsional dan memakai kolom yang sama, dengan urutan mengikuti `CSV_COLUMNS` di [src/job-posting.ts](../src/job-posting.ts).
 
-Data di database ada dua lapis:
+Data di database ada dua lapis, ditambah tabel akun CMS:
 
 | Lapis | Tabel | Diisi oleh |
 |---|---|---|
 | Staging | `crawl_runs`, `raw_job_postings` | Crawler |
 | Publikasi (ERD) | `companies`, `job_categories`, `locations`, `benefits`, `job_posts`, `job_post_requirements`, `job_post_benefits`, `job_post_apply_channels` | Kurator di CMS |
+| Akun CMS | `cms_users` | Admin, lewat skrip pembuatan akun |
 
 Cara memindahkan data dari staging ke publikasi ada di bagian [Dari staging ke publikasi](#dari-staging-ke-publikasi).
 
@@ -71,3 +72,21 @@ Setelah `job_posts` dibuat:
 - Isi `raw_job_postings.job_post_id` dengan id lowongan baru, ubah `review_status` menjadi `valid`, dan isi `reviewed_at`.
 - Postingan yang sama dari sumber lain: `review_status = 'duplicate'`, dan `job_post_id` menunjuk ke lowongan yang sama.
 - `job_posts.status` dimulai dari `draft`. Isi `published_at` saat statusnya diubah menjadi `published`.
+
+## Akun CMS (`cms_users`)
+
+Akun tim yang boleh login ke `bluecollar-job-cms`. Tidak ada halaman daftar: akun dibuat oleh admin. Email dan nama adalah data pribadi, jadi jangan ditulis ke log. `password_hash` tidak boleh dikirim ke browser atau ikut di respons API.
+
+| Kolom | Wajib | Keterangan |
+|---|---|---|
+| `id` | ya | Primary key |
+| `email` | ya | Unik. Disimpan huruf kecil tanpa spasi di ujung; database menolak nilai lain, jadi normalkan dulu sebelum `INSERT` dan saat login. |
+| `full_name` | ya | Tidak boleh kosong |
+| `password_hash` | ya | Hash argon2id atau bcrypt (diawali `$argon2id$` atau `$2b$`). Database menolak nilai yang bukan hash, jadi password asli tidak mungkin tersimpan. |
+| `role` | ya | `admin` atau `kurator`, default `kurator` |
+| `is_active` | ya | `false` berarti tidak bisa login, dan session yang masih ada ditolak pada request berikutnya. Akun tidak dihapus supaya jejak siapa mengerjakan apa tetap ada. |
+| `password_changed_at` | ya | Session yang dibuat sebelum waktu ini ditolak. Isi `now()` setiap password diganti. |
+| `failed_login_count` | ya | Naik setiap password salah, kembali 0 setelah login berhasil |
+| `locked_until` | tidak | Akun tidak bisa login sampai waktu ini, misalnya 15 menit setelah 5 kali password salah |
+| `last_login_at` | tidak | Waktu login terakhir yang berhasil |
+| `created_at`, `updated_at` | ya | Default `now()` |
