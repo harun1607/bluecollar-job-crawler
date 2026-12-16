@@ -247,9 +247,9 @@ CREATE TABLE IF NOT EXISTS cms_users (
     email               TEXT        NOT NULL UNIQUE
                         CHECK (email = lower(btrim(email)) AND email LIKE '_%@_%._%'),
     full_name           TEXT        NOT NULL CHECK (btrim(full_name) <> ''),
-    -- Hash argon2id atau bcrypt lengkap dengan parameternya. Password asli tidak pernah disimpan;
+    -- Hash scrypt (bawaan nuxt-auth-utils), argon2id, atau bcrypt lengkap dengan parameternya. Password asli tidak pernah disimpan;
     -- CHECK ini menolak nilai yang bukan hash.
-    password_hash       TEXT        NOT NULL CHECK (password_hash ~ '^\$(argon2id|2[aby])\$'),
+    password_hash       TEXT        NOT NULL CHECK (password_hash ~ '^\$(scrypt|argon2id|2[aby])\$'),
     role                TEXT        NOT NULL DEFAULT 'kurator' CHECK (role IN ('admin', 'kurator')),
     -- Akun tidak dihapus supaya jejak siapa mengerjakan apa tetap ada. Akun nonaktif tidak bisa
     -- login, dan session-nya ditolak pada request berikutnya.

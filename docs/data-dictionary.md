@@ -82,7 +82,7 @@ Akun tim yang boleh login ke `bluecollar-job-cms`. Tidak ada halaman daftar: aku
 | `id` | ya | Primary key |
 | `email` | ya | Unik. Disimpan huruf kecil tanpa spasi di ujung; database menolak nilai lain, jadi normalkan dulu sebelum `INSERT` dan saat login. |
 | `full_name` | ya | Tidak boleh kosong |
-| `password_hash` | ya | Hash argon2id atau bcrypt (diawali `$argon2id$` atau `$2b$`). Database menolak nilai yang bukan hash, jadi password asli tidak mungkin tersimpan. |
+| `password_hash` | ya | Hash scrypt (bawaan `hashPassword` dari nuxt-auth-utils), argon2id, atau bcrypt, diawali `$scrypt$`, `$argon2id$`, atau `$2b$`. Database menolak nilai yang bukan hash, jadi password asli tidak mungkin tersimpan. |
 | `role` | ya | `admin` atau `kurator`, default `kurator` |
 | `is_active` | ya | `false` berarti tidak bisa login, dan session yang masih ada ditolak pada request berikutnya. Akun tidak dihapus supaya jejak siapa mengerjakan apa tetap ada. |
 | `password_changed_at` | ya | Session yang dibuat sebelum waktu ini ditolak. Isi `now()` setiap password diganti. |
