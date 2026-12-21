@@ -1805,3 +1805,35 @@ Catatan: source code dapat berubah setelah dokumen ini dibuat. Sebelum implement
     https://cheatsheetseries.owasp.org/
 
 > Tautan dokumentasi provider dan standar perlu diperiksa kembali pada saat implementasi karena versi API, nama model, harga, batas penggunaan, dan edisi standar dapat berubah.
+
+Lampiran C. Pemetaan Field: Skema Respons Gemini ↔ Extractor ↔ Kontrak Data Final (JobPosting/CSV)
+
+Tabel ini menutup gap yang disebutkan di catatan tinjauan: dokumen versi 1.0 belum menunjukkan pemetaan eksplisit antara penamaan field pada skema respons Gemini (bagian 7.2), penamaan field pada ExtractedJob (src/extractor.ts), dan penamaan field pada kontrak final JobPosting/CSV_COLUMNS (src/job-posting.ts). Ketiganya tidak memakai konvensi penamaan yang sama, dan satu field (applicationDeadline) ternyata tidak punya tujuan akhir sama sekali di kontrak final.
+
+C.1 Tabel pemetaan lengkap
+Field skema Gemini (bagian 7.2, camelCase)	Field ExtractedJob (src/extractor.ts, camelCase)	Field JobPosting/CSV_COLUMNS (src/job-posting.ts, snake_case)	Status pemetaan
+jobTitle	jobTitle	title	Perlu rename saat reconciliation → final
+companyName	companyName	company_name	Perlu rename saat reconciliation → final
+category	category	category	Nama sama, tipe Category sama
+employmentType	employmentType	employment_type	Perlu rename saat reconciliation → final
+locationCity	locationCity	location_city	Perlu rename saat reconciliation → final
+locationProvince	locationProvince	location_province	Perlu rename saat reconciliation → final
+salaryMin	salaryMin	salary_min	Perlu rename saat reconciliation → final
+salaryMax	salaryMax	salary_max	Perlu rename saat reconciliation → final
+salaryPeriod	salaryPeriod	salary_period	Perlu rename saat reconciliation → final
+salaryText	salaryText	(tidak ada di JobPosting/CSV)	Tidak punya tujuan akhir — hanya artefak internal extractor, tidak pernah ditulis ke CSV/DB. Perlu keputusan eksplisit: dibuang, atau disimpan di audit JSONL saja.
+requirements	requirements	requirements	Nama sama
+applyContact	applyContact	apply_contact	Perlu rename saat reconciliation → final
+(tidak ada di contoh 7.2)	applicationDeadline	(tidak ada di JobPosting/CSV)	Gap nyata — extractor sudah menghasilkan field ini (extractDeadline() di src/extractor.ts), tapi JobPosting interface dan CSV_COLUMNS tidak punya kolom deadline sama sekali. Field ini sudah "menggantung" sejak sebelum rencana integrasi Gemini dibuat.
+(tidak ada di extractor/Gemini)	—	source, source_url, source_post_id, dedupe_hash, raw_text, posted_at, crawled_at	Field ini diisi oleh orchestrator (index.ts)/pipeline, bukan oleh extractor atau Gemini. Tidak relevan untuk reconciliation AI.
+C.2 Keputusan yang perlu ditambahkan ke Bagian 23 (ADR)
+ID	Keputusan	Rekomendasi awal
+ADR-11	Siapa yang melakukan rename camelCase → snake_case: Field Reconciler atau Final Normalizer?	Field Reconciler menghasilkan objek camelCase (konsisten dengan ExtractedJob); rename ke snake_case dilakukan satu tempat saja, tepat sebelum dikirim ke normalizeJob()/CSV writer, supaya tidak ada dua tempat yang melakukan mapping berbeda.
+ADR-12	Nasib applicationDeadline	Pilih salah satu: (a) tambahkan kolom application_deadline ke JobPosting, CSV_COLUMNS, dan db/schema.sql secara resmi lewat migration terpisah; atau (b) nyatakan eksplisit bahwa field ini hanya untuk kebutuhan internal/audit dan tidak pernah masuk output final. Jangan dibiarkan ambigu seperti saat ini.
+ADR-13	Nasib salaryText	Sama seperti ADR-12: tentukan apakah disimpan di audit JSONL sebagai bukti/evidence untuk salaryMin/salaryMax, atau dibuang setelah parsing.
+C.3 Catatan implementasi untuk field-reconciler.ts
+
+Berdasarkan Bagian 9.2 TDD, field-reconciler.ts bertugas "menggabungkan field berdasarkan aturan" tapi tidak boleh "menulis file". Tambahkan ke tanggung jawabnya:
+
+Menerima input dan menghasilkan output dalam penamaan ExtractedJob (camelCase), agar konsisten dengan extractor yang sudah ada.
+Tidak bertanggung jawab melakukan rename ke snake_case — itu tetap jadi tugas langkah setelahnya (sebelum/di dalam normalizeJob() atau titik serah-terima ke JobPosting), supaya satu field tidak di-rename di dua tempat berbeda secara tidak sengaja.
