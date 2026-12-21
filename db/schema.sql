@@ -198,9 +198,9 @@ CREATE TABLE IF NOT EXISTS raw_job_postings (
     source_url        TEXT        NOT NULL,
     source_post_id    TEXT,
     dedupe_hash       CHAR(64)    NOT NULL UNIQUE,
-    title             TEXT,
+    title             TEXT        NOT NULL,
     company_name      TEXT,
-    category          TEXT,
+    category          TEXT        NOT NULL,
     employment_type   TEXT        CHECK (employment_type IN ('full_time', 'part_time', 'contract', 'daily', 'freelance')),
     location_city     TEXT,
     location_province TEXT,
@@ -234,70 +234,32 @@ CREATE INDEX IF NOT EXISTS raw_job_postings_job_post_idx       ON raw_job_postin
 CREATE INDEX IF NOT EXISTS crawl_runs_source_started_idx       ON crawl_runs (source, started_at DESC);
 
 -- ---------------------------------------------------------------------------
-
-
--- ---------------------------------------------------------------------------
--- Alur pemeriksaan di CMS: staging juga menerima data yang belum lengkap
--- ---------------------------------------------------------------------------
--- Postingan yang judul atau kategorinya belum bisa ditentukan crawler tetap disimpan.
--- job_posts tetap mewajibkan title dan category.
-ALTER TABLE raw_job_postings ALTER COLUMN title DROP NOT NULL;
-ALTER TABLE raw_job_postings ALTER COLUMN category DROP NOT NULL;
-
-ALTER TABLE raw_job_postings
-    ADD COLUMN IF NOT EXISTS review_reasons TEXT[] NOT NULL DEFAULT '{}';
-
-ALTER TABLE raw_job_postings
-    ADD COLUMN IF NOT EXISTS review_note TEXT;
-
-ALTER TABLE raw_job_postings
-    ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
-
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'raw_job_postings_valid_complete_check'
-    ) THEN
-        ALTER TABLE raw_job_postings
-            ADD CONSTRAINT raw_job_postings_valid_complete_check
-            CHECK (
-                review_status <> 'valid'
-                OR (title IS NOT NULL AND category IS NOT NULL)
-            );
-    END IF;
-END $$;
-
--- ---------------------------------------------------------------------------
 -- Akun CMS
 -- ---------------------------------------------------------------------------
--- Akun tim yang boleh login ke bluecollar-job-cms.
--- Tidak ada pendaftaran publik. Akun dibuat oleh admin.
+-- Akun tim yang boleh login ke bluecollar-job-cms. Tidak ada pendaftaran publik:
+-- akun dibuat oleh admin. Email dan nama adalah data pribadi, jadi jangan ditulis ke log,
+-- dan password_hash tidak boleh dikirim ke browser.
 
 CREATE TABLE IF NOT EXISTS cms_users (
     id                  BIGSERIAL PRIMARY KEY,
-    email               TEXT NOT NULL UNIQUE
-                        CHECK (
-                            email = lower(btrim(email))
-                            AND email LIKE '_%@_%._%'
-                        ),
-    full_name           TEXT NOT NULL
-                        CHECK (btrim(full_name) <> ''),
-    -- Password asli tidak pernah disimpan.
-    password_hash       TEXT NOT NULL
-                        CHECK (
-                            password_hash ~ '^\$(scrypt|argon2id|2[aby])\$'
-                        ),
-    role                TEXT NOT NULL DEFAULT 'kurator'
-                        CHECK (role IN ('admin', 'kurator')),
-    is_active           BOOLEAN NOT NULL DEFAULT true,
+    -- Disimpan huruf kecil tanpa spasi di ujung, jadi UNIQUE otomatis tidak membedakan
+    -- huruf besar-kecil. Aplikasi menormalkan email sebelum INSERT dan saat login.
+    email               TEXT        NOT NULL UNIQUE
+                        CHECK (email = lower(btrim(email)) AND email LIKE '_%@_%._%'),
+    full_name           TEXT        NOT NULL CHECK (btrim(full_name) <> ''),
+    -- Hash scrypt (bawaan nuxt-auth-utils), argon2id, atau bcrypt lengkap dengan parameternya. Password asli tidak pernah disimpan;
+    -- CHECK ini menolak nilai yang bukan hash.
+    password_hash       TEXT        NOT NULL CHECK (password_hash ~ '^\$(scrypt|argon2id|2[aby])\$'),
+    role                TEXT        NOT NULL DEFAULT 'kurator' CHECK (role IN ('admin', 'kurator')),
+    -- Akun tidak dihapus supaya jejak siapa mengerjakan apa tetap ada. Akun nonaktif tidak bisa
+    -- login, dan session-nya ditolak pada request berikutnya.
+    is_active           BOOLEAN     NOT NULL DEFAULT true,
+    -- Session yang dibuat sebelum waktu ini ditolak, jadi ganti password mengakhiri semua session lama.
     password_changed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    failed_login_count  INTEGER NOT NULL DEFAULT 0
-                        CHECK (failed_login_count >= 0),
+    -- Batas percobaan login: naik setiap password salah, kembali 0 setelah login berhasil.
+    failed_login_count  INTEGER     NOT NULL DEFAULT 0 CHECK (failed_login_count >= 0),
     locked_until        TIMESTAMPTZ,
     last_login_at       TIMESTAMPTZ,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-
-
