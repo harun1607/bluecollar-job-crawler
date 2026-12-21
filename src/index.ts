@@ -393,12 +393,13 @@ async function main(): Promise<void> {
         }
 
         if (validation.status === "review") {
-          counters.review++;
-          chLog.info("orchestrator", "Masuk review.", {
-            messageId: unit.primary.messageId,
-            reasons:   validation.reasons,
-          });
-        }
+        counters.review++;
+        chLog.info("orchestrator", "Masuk review.", {
+          messageId:   unit.primary.messageId,
+          reasons:     validation.reasons,
+          textPreview: text.slice(0, 300),
+        });
+      }
 
         if (validation.status === "rejected") {
           counters.rejected++;
