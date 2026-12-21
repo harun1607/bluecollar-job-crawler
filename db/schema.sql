@@ -7,6 +7,7 @@
 --      job_post_benefits, job_post_apply_channels.
 --   2. Lapis staging (hasil crawling mentah): crawl_runs, raw_job_postings.
 --      Diisi crawler, dikurasi di CMS, lalu dipublikasikan ke job_posts.
+--   Ditambah akun CMS (cms_users) untuk login tim kurator.
 --
 -- File ini aman dijalankan berulang kali.
 
@@ -197,9 +198,9 @@ CREATE TABLE IF NOT EXISTS raw_job_postings (
     source_url        TEXT        NOT NULL,
     source_post_id    TEXT,
     dedupe_hash       CHAR(64)    NOT NULL UNIQUE,
-    title             TEXT        NOT NULL,
+    title             TEXT,
     company_name      TEXT,
-    category          TEXT        NOT NULL,
+    category          TEXT,
     employment_type   TEXT        CHECK (employment_type IN ('full_time', 'part_time', 'contract', 'daily', 'freelance')),
     location_city     TEXT,
     location_province TEXT,
@@ -233,26 +234,70 @@ CREATE INDEX IF NOT EXISTS raw_job_postings_job_post_idx       ON raw_job_postin
 CREATE INDEX IF NOT EXISTS crawl_runs_source_started_idx       ON crawl_runs (source, started_at DESC);
 
 -- ---------------------------------------------------------------------------
+
+
+-- ---------------------------------------------------------------------------
 -- Alur pemeriksaan di CMS: staging juga menerima data yang belum lengkap
 -- ---------------------------------------------------------------------------
--- Postingan yang judul atau kategorinya belum bisa ditentukan crawler tetap disimpan
--- (review_reasons berisi alasannya) supaya kurator bisa melengkapinya.
--- job_posts tetap mewajibkan title dan category, jadi data final selalu lengkap.
-ALTER TABLE raw_job_postings ALTER COLUMN title    DROP NOT NULL;
+-- Postingan yang judul atau kategorinya belum bisa ditentukan crawler tetap disimpan.
+-- job_posts tetap mewajibkan title dan category.
+ALTER TABLE raw_job_postings ALTER COLUMN title DROP NOT NULL;
 ALTER TABLE raw_job_postings ALTER COLUMN category DROP NOT NULL;
 
--- Alasan crawler menandai postingan perlu diperiksa. Array kosong = data lengkap.
-ALTER TABLE raw_job_postings ADD COLUMN IF NOT EXISTS review_reasons TEXT[] NOT NULL DEFAULT '{}';
--- Catatan kurator, mis. alasan menolak (review_status = 'invalid').
-ALTER TABLE raw_job_postings ADD COLUMN IF NOT EXISTS review_note TEXT;
--- Identitas kurator (teks bebas, sesuaikan dengan sistem pengguna CMS).
-ALTER TABLE raw_job_postings ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
+ALTER TABLE raw_job_postings
+    ADD COLUMN IF NOT EXISTS review_reasons TEXT[] NOT NULL DEFAULT '{}';
 
--- Postingan baru boleh dinyatakan 'valid' hanya kalau judul dan kategorinya sudah terisi.
+ALTER TABLE raw_job_postings
+    ADD COLUMN IF NOT EXISTS review_note TEXT;
+
+ALTER TABLE raw_job_postings
+    ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
+
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'raw_job_postings_valid_complete_check') THEN
-        ALTER TABLE raw_job_postings ADD CONSTRAINT raw_job_postings_valid_complete_check
-            CHECK (review_status <> 'valid' OR (title IS NOT NULL AND category IS NOT NULL));
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'raw_job_postings_valid_complete_check'
+    ) THEN
+        ALTER TABLE raw_job_postings
+            ADD CONSTRAINT raw_job_postings_valid_complete_check
+            CHECK (
+                review_status <> 'valid'
+                OR (title IS NOT NULL AND category IS NOT NULL)
+            );
     END IF;
 END $$;
+
+-- ---------------------------------------------------------------------------
+-- Akun CMS
+-- ---------------------------------------------------------------------------
+-- Akun tim yang boleh login ke bluecollar-job-cms.
+-- Tidak ada pendaftaran publik. Akun dibuat oleh admin.
+
+CREATE TABLE IF NOT EXISTS cms_users (
+    id                  BIGSERIAL PRIMARY KEY,
+    email               TEXT NOT NULL UNIQUE
+                        CHECK (
+                            email = lower(btrim(email))
+                            AND email LIKE '_%@_%._%'
+                        ),
+    full_name           TEXT NOT NULL
+                        CHECK (btrim(full_name) <> ''),
+    -- Password asli tidak pernah disimpan.
+    password_hash       TEXT NOT NULL
+                        CHECK (
+                            password_hash ~ '^\$(scrypt|argon2id|2[aby])\$'
+                        ),
+    role                TEXT NOT NULL DEFAULT 'kurator'
+                        CHECK (role IN ('admin', 'kurator')),
+    is_active           BOOLEAN NOT NULL DEFAULT true,
+    password_changed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    failed_login_count  INTEGER NOT NULL DEFAULT 0
+                        CHECK (failed_login_count >= 0),
+    locked_until        TIMESTAMPTZ,
+    last_login_at       TIMESTAMPTZ,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+
