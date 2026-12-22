@@ -11,7 +11,7 @@
 | Repository yang ditinjau | `harun1607/bluecollar-job-crawler` |
 | Branch acuan | `main` pada saat pemeriksaan |
 | Tujuan | Rancangan integrasi Gemini Vision sebagai lapisan verifikasi ekstraksi data lowongan |
-| Implementasi | Belum dilakukan oleh dokumen ini |
+| Implementasi | Diimplementasikan pada `src/ai/` dan `src/extraction/` (Phase 1–5). Benchmark & pengukuran akurasi (Phase 0 dan 4) belum dijalankan, jadi mode default tetap `shadow` |
 
 > **Penting:** Dokumen ini merupakan rancangan teknis. Dokumen tidak menyatakan bahwa Gemini sudah terintegrasi atau bahwa seluruh rekomendasi sudah tersedia di kode. Implementasi harus dilakukan bertahap setelah rancangan disetujui dan diuji.
 
@@ -1676,6 +1676,26 @@ Hal berikut tidak boleh diasumsikan sudah diputuskan:
 | ADR-08 | Penyimpanan permanen | Evaluasi tabel audit PostgreSQL pada fase lanjutan |
 | ADR-09 | Kuota | Tetapkan guard berdasarkan rate limit project aktual |
 | ADR-10 | Scheduler | Pilih berdasarkan host deployment |
+
+### 23.1 Keputusan yang sudah diambil pada implementasi (status: implemented, menunggu validasi benchmark)
+
+| ID | Keputusan | Yang diambil | Status |
+|---|---|---|---|
+| ADR-01 | Mode awal Gemini | `shadow` sebagai default; `GEMINI_ENABLED=false` sebagai default keamanan | Diimplementasikan |
+| ADR-02 | Model Gemini | Tidak di-hardcode. `GEMINI_MODEL` wajib diisi eksplisit saat Gemini aktif | Menunggu verifikasi model |
+| ADR-03 | Pemanggilan Gemini | Selective — hanya saat quality gate menandai masalah | Diimplementasikan |
+| ADR-04 | Field konflik | Masuk `review`, tidak overwrite otomatis; posting yang konflik dipaksa `review` | Diimplementasikan |
+| ADR-05 | Nilai tanpa evidence | Ditolak, field dikosongkan (nilai extractor dipertahankan) | Diimplementasikan |
+| ADR-06 | Cache | `sha256(gambar + prompt_version + schema_version + model_id)` di `data/gemini-registry.json` | Diimplementasikan |
+| ADR-07 | Audit MVP | JSONL terpisah di `data/audit/gemini-audit.jsonl` | Diimplementasikan |
+| ADR-08 | Penyimpanan permanen | Audit PostgreSQL `extraction_ai_runs` BELUM dibuat; JSONL dipakai dulu | Menunggu keputusan |
+| ADR-09 | Kuota | Guard internal per run/per hari + circuit breaker; batas provider diverifikasi manual | Diimplementasikan (nilaiKuota belum diverifikasi) |
+| ADR-10 | Scheduler | Belum;Dibiarkan ke lingkungan deployment | Menunggu keputusan |
+| ADR-11 | Rename camelCase → snake_case | `field-reconciler.ts` tetap camelCase; rename terjadi satu kali di `src/index.ts` saat membentuk `JobPosting` | Diimplementasikan |
+| ADR-12 | Nasib `applicationDeadline` | Opsi (b): internal/audit-only, tidak masuk CSV/DB. Dokumenasi di `src/job-posting.ts` | Diimplementasikan |
+| ADR-13 | Nasib `salaryText` | Opsi (b): dibuang setelah parsing; tidak masuk CSV/DB | Diimplementasikan |
+
+Catatan: ADR-08 dan ADR-10 sengaja belum dikerjakan. Tabel `extraction_ai_runs` pada bagian 16.2 tetap hanya usulan dan belum dibuat di `db/schema.sql`.
 
 ---
 

@@ -25,6 +25,13 @@ import { validateMediaFile } from "./media/media-validator.ts";
 import { runOcr, skipOcr, initOcr, disposeOcr } from "./ocr/ocr-service.ts";
 import { combineTexts }      from "./media/text-combiner.ts";
 import { groupIntoUnits }    from "./media/album-grouping.ts";
+import { GeminiClient }      from "./ai/gemini-client.ts";
+import { GeminiRegistry }    from "./ai/gemini-registry.ts";
+import { GeminiService, GeminiUsageTracker } from "./ai/gemini-service.ts";
+import { AuditWriter }       from "./ai/audit-writer.ts";
+import { assessQuality }     from "./extraction/quality-assessor.ts";
+import { applyAiResult }    from "./extraction/apply-ai-result.ts";
+import type { ProcessedMedia } from "./extraction/extraction-types.ts";
 import { TelegramClient } from "telegram";
 import { Deduplicator } from "./deduplicator.ts";
 
@@ -64,6 +71,9 @@ async function releaseLock(): Promise<void> {
 // ---------------------------------------------------------------------------
 // Proses download + OCR untuk SATU pesan (dipakai untuk pesan tunggal
 // maupun untuk tiap anggota album — lihat groupIntoUnits()).
+//
+// Mengembalikan ProcessedMedia: path gambar + hasil OCR. Path gambar wajib
+// dikembalikan karena Gemini Vision membaca file asli, bukan teks OCR.
 // ---------------------------------------------------------------------------
 
 async function processMediaForMessage(
@@ -71,13 +81,24 @@ async function processMediaForMessage(
   mediaRegistry: MediaRegistry,
   mediaDownloader: MediaDownloader,
   msgLog: MessageLogger
-): Promise<string | null> {
+): Promise<ProcessedMedia | null> {
   const cached = mediaRegistry.get(raw.channelUsername, raw.messageId);
 
   if (cached?.ocrResult) {
     msgLog.debug("orchestrator", "OCR dari cache, download dan OCR dilewati.");
-    return cached.ocrResult.ocrText;
+    return {
+      messageId:     raw.messageId,
+      mediaId:       cached.ocrResult.mediaId,
+      filePath:      cached.filePath,
+      mimeType:      cached.ocrResult.mediaMimeType,
+      ocrText:       cached.ocrResult.ocrText,
+      ocrStatus:     cached.ocrResult.ocrStatus,
+      ocrConfidence: cached.ocrResult.ocrConfidence,
+      ocrEngine:     cached.ocrResult.ocrEngine,
+    };
   }
+
+  let downloaded: { filePath: string; mimeType: string; mediaId: string } | null = null;
 
   try {
     const downloadResult = await mediaDownloader.downloadPhoto(
@@ -86,6 +107,12 @@ async function processMediaForMessage(
     );
 
     if (!downloadResult) return null;
+
+    downloaded = {
+      filePath: downloadResult.filePath,
+      mimeType: downloadResult.mediaInfo.mimeType,
+      mediaId:  downloadResult.mediaInfo.mediaId,
+    };
 
     const mediaValidation = await validateMediaFile(
       downloadResult.filePath,
@@ -117,12 +144,37 @@ async function processMediaForMessage(
       });
     }
 
-  return ocrResult.ocrText;
+    // Gambar tetap dikembalikan walau OCR gagal — Gemini masih bisa membacanya.
+    return {
+      messageId:     raw.messageId,
+      mediaId:       ocrResult.mediaId,
+      filePath:      downloadResult.filePath,
+      mimeType:      ocrResult.mediaMimeType,
+      ocrText:       ocrResult.ocrText,
+      ocrStatus:     ocrResult.ocrStatus,
+      ocrConfidence: ocrResult.ocrConfidence,
+      ocrEngine:     ocrResult.ocrEngine,
+      failureReason: ocrResult.failureReason,
+    };
 
   } catch (ocrErr) {
     msgLog.warn("orchestrator", "OCR gagal, lanjut dengan teks Telegram.", {
       error: ocrErr instanceof Error ? ocrErr.message : String(ocrErr),
     });
+    // Gambar tetap dikembalikan — Gemini masih bisa membacanya.
+    if (downloaded) {
+      return {
+        messageId:     raw.messageId,
+        mediaId:       downloaded.mediaId,
+        filePath:      downloaded.filePath,
+        mimeType:      downloaded.mimeType,
+        ocrText:       null,
+        ocrStatus:     "failed",
+        ocrConfidence: null,
+        ocrEngine:     "paddle",
+        failureReason: ocrErr instanceof Error ? ocrErr.message : String(ocrErr),
+      };
+    }
     return null;
   }
 }
@@ -231,7 +283,52 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  //  Counters 
+  //  Gemini Vision (opsional — aktif hanya bila dikonfigurasi)
+  const geminiEnabled = config.gemini.enabled && config.gemini.mode !== "disabled";
+  let geminiService: GeminiService | null = null;
+  let geminiRegistry: GeminiRegistry | null = null;
+  const auditWriter = new AuditWriter(config.gemini.auditFile, config.gemini.auditEnabled);
+
+  if (geminiEnabled) {
+    geminiRegistry = new GeminiRegistry(config.gemini.registryFile);
+    await geminiRegistry.load();
+
+    const usage = new GeminiUsageTracker(config.gemini.usageFile);
+    await usage.load();
+
+    const geminiClient = new GeminiClient({
+      apiKey:    config.gemini.apiKey,
+      model:     config.gemini.model,
+      timeoutMs: config.gemini.timeoutMs,
+    });
+
+    geminiService = new GeminiService(
+      {
+        enabled:                 true,
+        mode:                    config.gemini.mode,
+        model:                   config.gemini.model,
+        timeoutMs:               config.gemini.timeoutMs,
+        maxRetries:              config.gemini.maxRetries,
+        retryBaseDelayMs:        config.gemini.retryBaseDelayMs,
+        maxRequestsPerRun:       config.gemini.maxRequestsPerRun,
+        maxRequestsPerDay:       config.gemini.maxRequestsPerDay,
+        cacheEnabled:            config.gemini.cacheEnabled,
+        circuitBreakerThreshold: config.gemini.circuitBreakerThreshold,
+      },
+      geminiClient,
+      geminiRegistry,
+      usage
+    );
+
+    log.info("orchestrator", "Gemini Vision siap.", {
+      mode:  config.gemini.mode,
+      model: config.gemini.model,
+    });
+  } else {
+    log.info("orchestrator", "Gemini Vision nonaktif — pipeline berjalan tanpa AI.");
+  }
+
+  //  Counters
   const counters = {
     channelsProcessed: 0,
     messagesRetrieved: 0,
@@ -241,6 +338,13 @@ async function main(): Promise<void> {
     rejected:          0,
     duplicates:        0,
     failed:            0,
+    geminiCalled:      0,
+    geminiSucceeded:   0,
+    geminiFailed:      0,
+    geminiSkipped:     0,
+    geminiCacheHit:    0,
+    geminiConflicts:   0,
+    geminiFieldsAdded: 0,
   };
 
 
@@ -299,6 +403,7 @@ async function main(): Promise<void> {
         // caption) dan hasil OCR dari SEMUA anggota album, urut messageId.
         const telegramTextParts: string[] = [];
         const ocrTextParts: string[] = [];
+        const mediaList: ProcessedMedia[] = [];
 
         for (const member of unit.members) {
           const memberText = member.fullText ?? member.text ?? member.caption ?? null;
@@ -307,13 +412,16 @@ async function main(): Promise<void> {
           }
 
           if (member.mediaType === "photo" || member.mediaType === "document") {
-            const memberOcrText = await processMediaForMessage(
+            const processed = await processMediaForMessage(
               member,
               mediaRegistry,
               mediaDownloader,
               msgLog
             );
-            if (memberOcrText) ocrTextParts.push(memberOcrText);
+            if (processed) {
+              mediaList.push(processed);
+              if (processed.ocrText) ocrTextParts.push(processed.ocrText);
+            }
           }
         }
 
@@ -332,10 +440,150 @@ async function main(): Promise<void> {
 
         const extracted = extractJobInfo(text);
 
-        const normalized = normalizeJob(extracted, text);
+        let normalized = normalizeJob(extracted, text);
 
-        //  Validate 
+        //  Quality gate + Gemini Vision (bila aktif)
+        let aiConflicts: string[] = [];
+
+        // Hanya gambar yang dikirim ke Gemini — dokumen/PDF tidak.
+        const imageMedia = mediaList.filter((m) => m.mimeType.startsWith("image/"));
+
+        if (geminiService && imageMedia.length > 0) {
+          const quality = assessQuality({
+            media:           imageMedia,
+            extracted,
+            telegramText,
+            ocrText,
+            minOcrConfidence: config.gemini.minOcrConfidence,
+            minTextLength:    config.gemini.minTextLength,
+          });
+
+          if (!quality.needed) {
+            counters.geminiSkipped++;
+            await auditWriter.write({
+              event:      "gemini_skipped",
+              timestamp:  new Date().toISOString(),
+              channel:    channel.username,
+              messageId:  unit.primary.messageId,
+              groupedId:  unit.primary.groupedId ?? undefined,
+              model:      config.gemini.model,
+              mode:       config.gemini.mode,
+              status:     "skipped",
+              reason:     "quality_gate",
+              routingReasons: quality.reasons,
+            });
+          } else {
+            const outcome = await geminiService.extract({
+              images: imageMedia.map((m) => ({
+                filePath: m.filePath,
+                mimeType: m.mimeType,
+              })),
+              telegramText,
+              ocrText,
+              combinedText:      text,
+              initialExtraction: extracted,
+              channelUsername:   channel.username,
+              messageId:         unit.primary.messageId,
+              groupedId:         unit.primary.groupedId ?? undefined,
+            });
+
+            if (outcome.status === "success") {
+              counters.geminiSucceeded++;
+              if (outcome.cacheHit) {
+                counters.geminiCacheHit++;
+              } else {
+                counters.geminiCalled++;
+              }
+
+              const applied = applyAiResult({
+                extracted,
+                normalized,
+                mode:       config.gemini.mode,
+                extraction: outcome.extraction,
+                rawText:    text,
+              });
+
+              normalized  = applied.normalized;
+              aiConflicts = applied.conflicts;
+              counters.geminiConflicts   += aiConflicts.length;
+              counters.geminiFieldsAdded += applied.appliedFields.length;
+
+              msgLog.debug("orchestrator", "Gemini selesai.", {
+                mode:           config.gemini.mode,
+                cacheHit:       outcome.cacheHit,
+                fieldsRecovered: applied.appliedFields,
+                conflicts:      applied.conflicts,
+              });
+
+              await auditWriter.write({
+                event:      "gemini_extraction_completed",
+                timestamp:  new Date().toISOString(),
+                channel:    channel.username,
+                messageId:  unit.primary.messageId,
+                groupedId:  unit.primary.groupedId ?? undefined,
+                model:      outcome.model,
+                mode:       config.gemini.mode,
+                status:     "success",
+                mediaHash:  outcome.mediaHash,
+                latencyMs:  outcome.latencyMs,
+                cacheHit:   outcome.cacheHit,
+                routingReasons: quality.reasons,
+                fieldsRecovered: applied.appliedFields,
+                conflicts:  aiConflicts,
+                invalidFields: outcome.invalidFields,
+                violations: outcome.violations,
+                inputTokens:  outcome.inputTokens,
+                outputTokens: outcome.outputTokens,
+              });
+            } else if (outcome.status === "skipped") {
+              counters.geminiSkipped++;
+              await auditWriter.write({
+                event:     "gemini_skipped",
+                timestamp: new Date().toISOString(),
+                channel:   channel.username,
+                messageId: unit.primary.messageId,
+                model:     config.gemini.model,
+                mode:      config.gemini.mode,
+                status:    "skipped",
+                reason:    outcome.reason,
+                routingReasons: quality.reasons,
+              });
+            } else {
+              counters.geminiCalled++;
+              counters.geminiFailed++;
+              msgLog.warn("orchestrator", "Gemini gagal, lanjut dengan pipeline lama.", {
+                errorCode: outcome.errorCode,
+                reason:    outcome.errorMessage,
+              });
+              await auditWriter.write({
+                event:        "gemini_extraction_failed",
+                timestamp:    new Date().toISOString(),
+                channel:      channel.username,
+                messageId:    unit.primary.messageId,
+                model:        config.gemini.model,
+                mode:         config.gemini.mode,
+                status:       "failed",
+                mediaHash:    outcome.mediaHash,
+                latencyMs:    outcome.latencyMs,
+                errorCode:    outcome.errorCode,
+                errorMessage: outcome.errorMessage,
+                routingReasons: quality.reasons,
+              });
+            }
+          }
+        }
+
+        //  Validate
         const validation = validateJob(normalized, text);
+
+        // Konflik antara extractor dan Gemini → arahkan ke review.
+        if (aiConflicts.length > 0 && validation.status === "accepted") {
+          validation.status = "review";
+          validation.reasons = [
+            ...validation.reasons,
+            `Konflik AI: ${aiConflicts.join("; ")}`,
+          ];
+        }
 
         counters.messagesProcessed++;
 
@@ -473,12 +721,22 @@ async function main(): Promise<void> {
     log.info("orchestrator", "Tidak ada data accepted — CSV tidak dibuat.");
   }
 
-    //  Flush deduplicator 
+    //  Flush deduplicator
   try {
     await deduplicator.flush();
     log.info("orchestrator", "Deduplicator disimpan.", { totalHashes: deduplicator.size });
   } catch (err) {
     log.error("orchestrator", "Gagal simpan deduplicator.", err);
+  }
+
+  //  Flush Gemini registry (cache hasil AI)
+  if (geminiRegistry) {
+    try {
+      await geminiRegistry.flush();
+      log.info("orchestrator", "Gemini registry disimpan.", { entries: geminiRegistry.size });
+    } catch (err) {
+      log.error("orchestrator", "Gagal simpan Gemini registry.", err);
+    }
   }
 
   //  Summary 
@@ -512,6 +770,12 @@ async function main(): Promise<void> {
   console.log(`  Rejected         : ${counters.rejected}`);
   console.log(`  Duplikat         : ${counters.duplicates}`);
   console.log(`  Gagal            : ${counters.failed}`);
+  console.log(`  Gemini dipanggil : ${counters.geminiCalled}`);
+  console.log(`  Gemini sukses    : ${counters.geminiSucceeded} (cache hit: ${counters.geminiCacheHit})`);
+  console.log(`  Gemini gagal     : ${counters.geminiFailed}`);
+  console.log(`  Gemini dilewati  : ${counters.geminiSkipped}`);
+  console.log(`  Konflik AI       : ${counters.geminiConflicts}`);
+  console.log(`  Field ditambah AI: ${counters.geminiFieldsAdded}`);
   console.log(`  Status           : ${summary.status}`);
   console.log(`  Durasi           : ${endTime.getTime() - startTime.getTime()}ms`);
   console.log("\n");

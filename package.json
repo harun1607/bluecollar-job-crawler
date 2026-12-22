@@ -10,7 +10,8 @@
     "crawl": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
     "generate-session": "tsx src/session-generator.ts",
-    "validate": "npx tsx scripts/validate-extractor.ts"
+    "validate": "npx tsx scripts/validate-extractor.ts",
+    "test:gemini": "npx tsx scripts/test-gemini-pipeline.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -21,6 +22,7 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
+    "@google/genai": "^3.12.0",
     "dotenv": "^18.0.10",
     "pg": "^8.23.1",
     "telegram": "^2.26.22"

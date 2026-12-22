@@ -20,6 +20,37 @@ export interface TelegramChannel {
   active: boolean;
 }
 
+export type GeminiMode = "disabled" | "shadow" | "active";
+
+export interface GeminiConfig {
+  /** false = Gemini tidak diinisialisasi dan tidak pernah dipanggil. */
+  enabled:           boolean;
+  /** disabled = tidak dipanggil; shadow = hasil disimpan tapi tidak mengubah data; active = hasil dipakai. */
+  mode:              GeminiMode;
+  /** API key. Wajib ada bila enabled=true dan mode bukan disabled. */
+  apiKey:            string;
+  /** Model multimodal yang dipakai. Wajib diisi saat Gemini aktif. */
+  model:             string;
+  timeoutMs:         number;
+  maxRetries:        number;
+  retryBaseDelayMs:  number;
+  /** Batas request per run. 0 = tanpa batas internal. */
+  maxRequestsPerRun: number;
+  /** Batas request per hari. 0 = tanpa batas internal. */
+  maxRequestsPerDay: number;
+  /** Ambang confidence OCR. 0 = tidak ada ambang (belum dikalibrasi). */
+  minOcrConfidence:  number;
+  /** Panjang teks gabungan minimum sebelum hasil dianggap mencurigakan. */
+  minTextLength:     number;
+  cacheEnabled:      boolean;
+  auditEnabled:      boolean;
+  auditFile:         string;
+  registryFile:      string;
+  usageFile:         string;
+  /** Circuit breaker terbuka setelah N kegagalan beruntun. */
+  circuitBreakerThreshold: number;
+}
+
 export interface AppConfig {
   telegram: {
     apiId: number;
@@ -49,6 +80,7 @@ export interface AppConfig {
      */
     fetchOrder: "oldest" | "latest";
   };
+  gemini: GeminiConfig;
   storage: {
     /** Path direktori output CSV. */
     csvOutputDir: string;
@@ -83,6 +115,37 @@ function optionalEnvInt(key: string, defaultValue: number): number {
     );
   }
   return parsed;
+}
+
+/** Versi optionalEnvInt yang menolak angka negatif. */
+function optionalEnvNonNegativeInt(key: string, defaultValue: number): number {
+  const parsed = optionalEnvInt(key, defaultValue);
+  if (parsed < 0) {
+    throw new Error(`Environment variable "${key}" tidak boleh negatif (${parsed}).`);
+  }
+  return parsed;
+}
+
+function optionalEnvNumber(key: string, defaultValue: number): number {
+  const value = process.env[key];
+  if (!value || value.trim() === "") return defaultValue;
+  const parsed = Number(value.trim());
+  if (!Number.isFinite(parsed)) {
+    throw new Error(
+      `Environment variable "${key}" harus berupa angka, bukan "${value}".`
+    );
+  }
+  return parsed;
+}
+
+function optionalEnvBool(key: string, defaultValue: boolean): boolean {
+  const value = process.env[key]?.trim().toLowerCase();
+  if (!value) return defaultValue;
+  if (["1", "true", "yes", "on"].includes(value)) return true;
+  if (["0", "false", "no", "off"].includes(value)) return false;
+  throw new Error(
+    `Environment variable "${key}" harus true/false, bukan "${value}".`
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -160,6 +223,73 @@ async function loadChannels(filePath: string): Promise<TelegramChannel[]> {
 }
 
 // ---------------------------------------------------------------------------
+// Gemini config
+// ---------------------------------------------------------------------------
+
+/**
+ * Muat konfigurasi Gemini.
+ *
+ * Aturan penting:
+ * - enabled=false → tidak ada inisialisasi/panggilan sama sekali.
+ * - enabled=true tapi mode=disabled → diperlakukan sebagai tidak aktif.
+ * - enabled=true, mode!=disabled, API key/model kosong → gagal dengan pesan
+ *   jelas. Tidak boleh diam-diam berpura-pura AI aktif.
+ */
+function loadGeminiConfig(): GeminiConfig {
+  const enabled = optionalEnvBool("GEMINI_ENABLED", false);
+
+  const rawMode = process.env.GEMINI_MODE?.trim().toLowerCase();
+  let mode: GeminiMode = "shadow";
+  if (rawMode === "disabled" || rawMode === "shadow" || rawMode === "active") {
+    mode = rawMode;
+  } else if (rawMode) {
+    throw new Error(
+      `Environment variable "GEMINI_MODE" harus disabled/shadow/active, bukan "${rawMode}".`
+    );
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY?.trim() ?? "";
+  const model  = process.env.GEMINI_MODEL?.trim() ?? "";
+
+  const active = enabled && mode !== "disabled";
+
+  if (active) {
+    if (!apiKey) {
+      throw new Error(
+        "GEMINI_ENABLED=true dan GEMINI_MODE bukan disabled, tetapi GEMINI_API_KEY kosong.\n" +
+        "Isi GEMINI_API_KEY, atau set GEMINI_ENABLED=false bila integrasi belum siap."
+      );
+    }
+    if (!model) {
+      throw new Error(
+        "GEMINI_ENABLED=true dan GEMINI_MODE bukan disabled, tetapi GEMINI_MODEL kosong.\n" +
+        "Tentukan model multimodal yang lolos benchmark, contoh: GEMINI_MODEL=gemini-2.5-flash"
+      );
+    }
+  }
+
+  return {
+    enabled:           enabled,
+    mode:              mode,
+    apiKey:            apiKey,
+    model:             model,
+    timeoutMs:         optionalEnvNonNegativeInt("GEMINI_TIMEOUT_MS", 30000),
+    maxRetries:        optionalEnvNonNegativeInt("GEMINI_MAX_RETRIES", 2),
+    retryBaseDelayMs:  optionalEnvNonNegativeInt("GEMINI_RETRY_BASE_DELAY_MS", 2000),
+    maxRequestsPerRun: optionalEnvNonNegativeInt("GEMINI_MAX_REQUESTS_PER_RUN", 30),
+    maxRequestsPerDay: optionalEnvNonNegativeInt("GEMINI_MAX_REQUESTS_PER_DAY", 30),
+    minOcrConfidence:  optionalEnvNumber("GEMINI_MIN_OCR_CONFIDENCE", 0),
+    minTextLength:     optionalEnvNonNegativeInt("GEMINI_MIN_TEXT_LENGTH", 20),
+    cacheEnabled:      optionalEnvBool("GEMINI_CACHE_ENABLED", true),
+    auditEnabled:      optionalEnvBool("GEMINI_AUDIT_ENABLED", true),
+    auditFile:         process.env.GEMINI_AUDIT_FILE ?? "data/audit/gemini-audit.jsonl",
+    registryFile:      process.env.GEMINI_REGISTRY_FILE ?? "data/gemini-registry.json",
+    usageFile:         process.env.GEMINI_USAGE_FILE ?? "data/gemini-usage.json",
+    circuitBreakerThreshold: optionalEnvNonNegativeInt("GEMINI_CIRCUIT_BREAKER_THRESHOLD", 5),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Main loader — panggil sekali di awal
 // ---------------------------------------------------------------------------
 
@@ -194,6 +324,7 @@ export async function loadConfig(): Promise<AppConfig> {
         return "oldest";
       })(),
     },
+    gemini: loadGeminiConfig(),
     storage: {
       csvOutputDir:   process.env.CSV_OUTPUT_DIR   ?? "data/output",
       checkpointFile: process.env.CHECKPOINT_FILE  ?? "data/checkpoint.json",

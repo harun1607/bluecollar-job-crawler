@@ -12,11 +12,15 @@ data/checkpoint.json
 data/checkpoint-test.json
 data/dedupe-hashes.json
 data/media-registry.json
+data/gemini-registry.json
+data/gemini-usage.json
+data/audit/
 channels.example.json
 logs/
 *.traineddata
 logs/
-scripts/
+scripts/*
+!scripts/test-gemini-pipeline.ts
 .env.test
 ocr-service/.venv/
 __pycache__/

@@ -29,6 +29,58 @@ Saat ini `npm run crawl` masih menulis `data/output/jobs-YYYYMMDD.csv`. Penyimpa
 
 Selama belum ada crawler yang terdaftar di `src/index.ts`, hasilnya masih kosong. Contoh data ada di [data/sample/jobs-sample.csv](data/sample/jobs-sample.csv).
 
+## Integrasi Gemini Vision (opsional)
+
+Gemini Vision dipakai sebagai **lapisan verifikasi kedua**: membaca gambar poster lowongan yang tidak terbaca sempurna oleh PaddleOCR. PaddleOCR, extractor, normalizer, dan validator yang ada **tetap dipakai** — Gemini tidak menggantikannya.
+
+Rancangan lengkap: [Docs-Prep-Repair/TDD-Bluecollar-Gemini-Vision-v1.0.md](Docs-Prep-Repair/TDD-Bluecollar-Gemini-Vision-v1.0.md).
+
+**Cara kerja:** extractor berjalan seperti biasa → *quality gate* menilai apakah ada indikasi masalah (OCR kosong/gagal, field inti kosong, confidence rendah, caption vs OCR bertentangan) → kalau perlu, Gemini dipanggil untuk membaca gambar asli → hasilnya divalidasi lokal (evidence + dukungan sumber wajib ada) → direkonsiliasi dengan hasil extractor.
+
+Aturan penting:
+
+- Gemini hanya mengisi field yang masih kosong atau provedibly salah. **Nilai tanpa evidence ditolak.**
+- Field yang berbeda antara extractor dan Gemini ditandai **conflict** dan posting-nya diarahkan ke `review`, bukan ditimpa diam-diam.
+- Kegagalan Gemini **tidak menghentikan** crawler — pipeline lama jalan terus.
+- Konten gambar dan caption diperlakukan sebagai data tidak tepercaya (prompt injection).
+
+**Mode operasi** (`GEMINI_MODE`):
+
+| Mode | Perilaku |
+|---|---|
+| `disabled` | Gemini tidak dipanggil sama sekali (default aman) |
+| `shadow` | Gemini dipanggil, hasilnya disimpan di audit JSONL, **data final tidak berubah** — dipakai untuk benchmark |
+| `active` | Hasil Gemini dipakai sesuai aturan rekonsiliasi |
+
+Aktifkan lewat `.env` (lihat `.env.example`):
+
+```env
+GEMINI_ENABLED=true
+GEMINI_MODE=shadow
+GEMINI_API_KEY=<api key Google AI Studio>
+GEMINI_MODEL=<model multimodal yang lolos benchmark>
+```
+
+Kuota internal (`GEMINI_MAX_REQUESTS_PER_RUN`, `GEMINI_MAX_REQUESTS_PER_DAY`) harus disetel lebih rendah dari rate limit project Google AI Studio kamu.
+
+**Artefak:**
+
+| File | Isi |
+|---|---|
+| `data/audit/gemini-audit.jsonl` | jejak tiap request: alasan routing, hasil, conflict, latency, token, error |
+| `data/gemini-registry.json` | cache hasil Gemini (kunci: hash gambar + versi prompt/schema/model) |
+| `data/gemini-usage.json` | penghitung kuota harian |
+
+**Menjalankan mode shadow** (untuk mengukur peningkatan akurasi tanpa risiko):
+
+```bash
+npm run typecheck
+npm run test:gemini   # uji quality gate, validasi respons, rekonsiliasi, cache, fallback
+npm run crawl
+```
+
+Jangan masukkan mode `active` sebelum hasil shadow mode menunjukkan peningkatan akurasi pada dataset berlabel **tanpa** menaikkan tingkat nilai yang tidak punya bukti.
+
 ## Struktur
 
 ```
@@ -48,9 +100,22 @@ src/
   media/
     media-validator.ts  cek tipe dan ukuran file media
     text-combiner.ts    gabung teks Telegram + OCR dengan deteksi duplikat
+  ai/                   integrasi Gemini Vision (opsional)
+    gemini-client.ts    pembungkus SDK Google Gen AI
+    gemini-service.ts   orkestrasi request: cache, retry, quota guard, circuit breaker
+    gemini-prompt.ts    template prompt
+    gemini-schema.ts    response schema (structured output)
+    gemini-response-validator.ts  validasi lokal: tipe, enum, evidence, dukungan sumber
+    gemini-registry.ts  cache hasil AI per media/post
+    audit-writer.ts     jejak proses AI (JSONL)
+  extraction/
+    quality-assessor.ts keputusan apakah Gemini perlu dipanggil
+    field-reconciler.ts gabungan hasil extractor + Gemini
+    apply-ai-result.ts  aturan mode shadow vs active terhadap data final
 scripts/
   samples.ts           50 sampel berlabel untuk validasi extractor
   validate-extractor.ts  script validasi akurasi per field
+  test-gemini-pipeline.ts  uji quality gate, validasi, rekonsiliasi, cache, fallback
 db/schema.sql          tabel PostgreSQL: staging dan publikasi
 data/sample/           contoh CSV (data fiktif)
 data/output/           hasil crawling, tidak di-commit
@@ -90,5 +155,6 @@ npm install
 npm run typecheck        # cek tipe TypeScript
 npm run crawl            # jalankan semua crawler
 npm run validate         # uji akurasi extractor terhadap sampel berlabel
+npm run test:gemini      # uji pipeline Gemini Vision (tanpa panggilan API)
 node clean-csv.js <file-input.csv> [file-output.csv] #untuk merubah file csv asli ke bentuk yang sudah di rubah menjadi data jadi
 ```

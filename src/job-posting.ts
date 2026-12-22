@@ -48,6 +48,20 @@ export const CSV_COLUMNS: (keyof JobPosting)[] = [
   "requirements", "apply_contact", "raw_text", "posted_at", "crawled_at",
 ];
 
+/**
+ * ADR-12 & ADR-13 (TDD Bluecollar-Gemini-Vision v1.0):
+ * `applicationDeadline` (dihasilkan extractor) dan `salaryText` TIDAK punya
+ * kolom di JobPosting/CSV_COLUMNS maupun di db/schema.sql.
+ *
+ * Keputusan: keduanya bersifat INTERNAL/AUDIT-ONLY.
+ * - `salaryText` disimpan sebagai bukti asal angka gaji di audit JSONL.
+ * - `applicationDeadline` hanya boleh masuk CSV/DB lewat perubahan skema
+ *   resmi (migration terpisah + kamus data + ERD), bukan diam-diam.
+ *
+ * Kalau nanti kolom `application_deadline` ditambahkan, ubah interface
+ * JobPosting, CSV_COLUMNS, dan db/schema.sql dalam satu perubahan.
+ */
+
 const normalize = (value: string | undefined) => (value ?? "").toLowerCase().replace(/\s+/g, " ").trim();
 
 export function dedupeHash(p: Pick<JobPosting, "source" | "title" | "company_name" | "location_city">): string {
