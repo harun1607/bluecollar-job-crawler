@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit",
     "generate-session": "tsx src/session-generator.ts",
     "validate": "npx tsx scripts/validate-extractor.ts",
-    "test:gemini": "npx tsx scripts/test-gemini-pipeline.ts"
+    "test:gemini": "npx tsx scripts/test-gemini-pipeline.ts",
+    "benchmark:gemini": "npx tsx scripts/benchmark-gemini.ts",
+    "probe:gemini": "npx tsx scripts/probe-gemini.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

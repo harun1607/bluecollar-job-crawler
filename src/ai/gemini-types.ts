@@ -73,6 +73,54 @@ export const GEMINI_CONFIDENCES: readonly GeminiConfidence[] = [
   "high", "medium", "low", "none",
 ];
 
+/**
+ * Alias enum yang sering dipakai model (dalam berbagai ejaan).
+ *
+ * Model sering menulis "F&B", "Full Time", "per bulan", dsb. Tanpa
+ * alias, nilai sebenarnya benar tapi field dibuang karena tidak sama
+ * persis dengan enum kontrak. Alias ini memetakan ke nilai kontrak —
+ * TIDAK menambah kategori baru.
+ */
+export const GEMINI_ENUM_ALIASES: Record<string, Record<string, string>> = {
+  category: {
+    "f&b":            "fnb",
+    "fnb":            "fnb",
+    "food_and_beverage": "fnb",
+    "restaurant":     "fnb",
+    "restoran":       "fnb",
+    "cafe":           "fnb",
+    "kafe":           "fnb",
+    "sopir":          "driver",
+    "kurir_motor":    "kurir",
+    "satpam":         "security",
+    "office_boy":     "kebersihan",
+    "office_girl":    "kebersihan",
+    "spg":            "retail",
+    "kasir":          "retail",
+    "operator_mesin": "produksi",
+    "staf_gudang":    "gudang",
+  },
+  employmentType: {
+    "full_time":      "full_time",
+    "waktu_penuh":   "full_time",
+    "permanent":      "full_time",
+    "part_time":      "part_time",
+    "contract":       "contract",
+    "kontrak":        "contract",
+    "daily":          "daily",
+    "harian":         "daily",
+    "freelance":      "freelance",
+  },
+  salaryPeriod: {
+    "per_bulan":      "month",
+    "bulanan":        "month",
+    "per_hari":       "day",
+    "harian":         "day",
+    "per_jam":        "hour",
+    "per_jam_kerja":  "hour",
+  },
+};
+
 export const GEMINI_SCHEMA_VERSION = "1.0";
 export const GEMINI_PROMPT_VERSION = "1.0";
 

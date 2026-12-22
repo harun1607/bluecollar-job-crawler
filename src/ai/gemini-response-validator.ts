@@ -9,6 +9,7 @@
 import {
   GEMINI_CONFIDENCES,
   GEMINI_ENUMS,
+  GEMINI_ENUM_ALIASES,
   GEMINI_FIELD_KEYS,
   GEMINI_NUMBER_FIELDS,
   GEMINI_SCHEMA_VERSION,
@@ -104,13 +105,38 @@ function isSupported(
   return false;
 }
 
+/**
+ * Samakan bentuk penulisan sebelum dicocokkan ke enum kontrak:
+ * "Full Time" / "full-time" / "FULL_TIME" → "full_time".
+ */
+function normalizeEnumKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s\-/]+/g, "_")
+    .replace(/[^a-z0-9&_]/g, "");
+}
+
 function coerceEnum<T extends string>(
   raw: unknown,
-  allowed: readonly T[]
+  allowed: readonly T[],
+  aliases?: Record<string, string>
 ): T | null {
   if (typeof raw !== "string") return null;
-  const trimmed = raw.trim().toLowerCase();
-  return allowed.find((a) => a.toLowerCase() === trimmed) ?? null;
+  const key = normalizeEnumKey(raw);
+  if (key === "") return null;
+
+  const direct = allowed.find((a) => normalizeEnumKey(a) === key);
+  if (direct) return direct;
+
+  if (aliases) {
+    const alias = aliases[key];
+    if (alias) {
+      const mapped = allowed.find((a) => normalizeEnumKey(a) === normalizeEnumKey(alias));
+      if (mapped) return mapped;
+    }
+  }
+  return null;
 }
 
 /** Validasi satu field. Return null kalau field tidak boleh dipakai. */
@@ -191,17 +217,17 @@ function validateField(
     return null;
   }
 
-  // Enum wajib sesuai kontrak Bluecollar.
+  // Enum wajib sesuai kontrak Bluecollar (alias ejaan lain diterima).
   if (key === "category") {
-    const mapped = coerceEnum(value, GEMINI_ENUMS.category);
+    const mapped = coerceEnum(value, GEMINI_ENUMS.category, GEMINI_ENUM_ALIASES.category);
     if (!mapped) { violations.push(`${key}: nilai enum tidak dikenal.`); return null; }
     value = mapped;
   } else if (key === "employmentType") {
-    const mapped = coerceEnum(value, GEMINI_ENUMS.employmentType);
+    const mapped = coerceEnum(value, GEMINI_ENUMS.employmentType, GEMINI_ENUM_ALIASES.employmentType);
     if (!mapped) { violations.push(`${key}: nilai enum tidak dikenal.`); return null; }
     value = mapped;
   } else if (key === "salaryPeriod") {
-    const mapped = coerceEnum(value, GEMINI_ENUMS.salaryPeriod);
+    const mapped = coerceEnum(value, GEMINI_ENUMS.salaryPeriod, GEMINI_ENUM_ALIASES.salaryPeriod);
     if (!mapped) { violations.push(`${key}: nilai enum tidak dikenal.`); return null; }
     value = mapped;
   }
@@ -230,6 +256,33 @@ function validateField(
   }
 
   return { value, evidence, source, confidence };
+}
+
+/**
+ * Apakah nilai ini didukung oleh teks sumber (caption/OCR/combined)?
+ *
+ * Dipakai juga di luar validasi respons — mis. untuk deciding apakah
+ * nilai extractor "terbukti salah" sehingga boleh dikoreksi Gemini
+ * (TDD §Phase 5: hanya field kosong atau terbukti salah).
+ */
+export function isValueSupportedByText(
+  value: string | number | null | undefined,
+  text: string | null | undefined
+): boolean {
+  if (value === null || value === undefined) return false;
+  const normValue = normalizeText(String(value));
+  if (normValue === "") return false;
+  const normText = normalizeText(text ?? "");
+  if (normText === "") return false;
+
+  if (normText.includes(normValue)) return true;
+
+  if (typeof value === "number") {
+    const textDigits = digitsOnly(text ?? "");
+    const valueDigits = digitsOnly(String(value));
+    if (valueDigits && textDigits.includes(valueDigits)) return true;
+  }
+  return false;
 }
 
 function coerceStringArray(raw: unknown): string[] {

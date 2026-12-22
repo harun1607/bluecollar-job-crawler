@@ -35,6 +35,12 @@ export function extractStatus(err: unknown): number | undefined {
     const v = e[key];
     if (typeof v === "number" && v >= 100 && v < 600) return v;
   }
+  // SDK sering membungkus status di dalam pesan JSON:
+  // {"error":{"code":503,"message":"...","status":"UNAVAILABLE"}}
+  if (err instanceof Error) {
+    const m = err.message.match(/"code"\s*:\s*(\d{3})/);
+    if (m) return parseInt(m[1]!, 10);
+  }
   return undefined;
 }
 
@@ -49,10 +55,16 @@ export function classifyError(err: unknown): GeminiError {
   const rawMsg  = err instanceof Error ? err.message : String(err);
   const message = sanitizeMessage(rawMsg);
 
-  if (status === 401 || status === 403) {
+  // Sebagian error SDK tidak exposes field status; status ada di dalam
+  // pesan JSON. Teks pesan juga dipakai sebagai fallback penentu kategori.
+  const text = message.toLowerCase();
+
+  if (status === 401 || status === 403 ||
+      /api key not valid|permission denied|unauthorized|forbidden/.test(text)) {
     return new GeminiError("authentication", message, false, status);
   }
-  if (status === 429) {
+  if (status === 429 ||
+      /rate limit|rate_limit|quota exceeded|resource exhausted|too many requests/.test(text)) {
     return new GeminiError("rate_limit", message, true, status);
   }
   if (status !== undefined && status >= 500) {
@@ -60,6 +72,10 @@ export function classifyError(err: unknown): GeminiError {
   }
   if (status !== undefined && status >= 400) {
     return new GeminiError("invalid_input", message, false, status);
+  }
+  // 503 "high demand" sering datang tanpa status field.
+  if (/unavailable|high demand|overloaded|internal error|bad gateway|service unavailable/.test(text)) {
+    return new GeminiError("provider_unavailable", message, true, status);
   }
   if (/timeout|timed out|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|network/i.test(message)) {
     return new GeminiError("network", message, true, status);

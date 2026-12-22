@@ -330,6 +330,118 @@ async function run(): Promise<void> {
     assert.deepEqual(result.appliedFields, []);
   });
 
+  // ── Rekonsiliasi: aturan "terbukti salah" (TDD §Phase 5) ───────────────
+
+  await test("nilai extractor terbukti salah (tidak ada di sumber) → dikoreksi Gemini", () => {
+    const extraction = {
+      schemaVersion: "1.0",
+      extractionStatus: "success" as const,
+      fields: {
+        companyName: { value: "PT Maju Bersama", evidence: "PT Maju Bersama", source: "image" as const, confidence: "high" as const },
+      },
+      conflicts: [],
+      warnings: [],
+    };
+    // Sumber hanya menyebut "PT Maju Bersama Logistik"; nilai extractor
+    // ("PT Contoh Industri") tidak ada di sumber → terbukti salah.
+    const source = "Posisi: Driver\nPerusahaan: PT Maju Bersama Logistik";
+    const result = reconcileFields(makeExtracted(), extraction, source);
+    assert.equal(result.job.companyName, "PT Maju Bersama");
+    assert.deepEqual(result.appliedFields, ["companyName"]);
+    assert.deepEqual(result.conflicts, []);
+  });
+
+  await test("nilai extractor didukung sumber tapi berbeda → tetap conflict", () => {
+    const extraction = {
+      schemaVersion: "1.0",
+      extractionStatus: "success" as const,
+      fields: {
+        locationCity: { value: "Bekasi", evidence: "Penempatan: Bekasi", source: "image" as const, confidence: "high" as const },
+      },
+      conflicts: [],
+      warnings: [],
+    };
+    const source = "Penempatan: Karawang\nKantor: Bekasi";
+    const result = reconcileFields(makeExtracted({ locationCity: "Karawang" }), extraction, source);
+    assert.equal(result.job.locationCity, "Karawang");
+    assert.equal(result.conflicts.length, 1);
+  });
+
+  await test("nilai Gemini tidak didukung sumber → tidak menimpa nilai extractor", () => {
+    const extraction = {
+      schemaVersion: "1.0",
+      extractionStatus: "success" as const,
+      fields: {
+        companyName: { value: "PT Karana Jaya", evidence: "PT Karana Jaya", source: "image" as const, confidence: "high" as const },
+      },
+      conflicts: [],
+      warnings: [],
+    };
+    const source = "Perusahaan: PT Contoh Industri";
+    const result = reconcileFields(makeExtracted(), extraction, source);
+    assert.equal(result.job.companyName, "PT Contoh Industri");
+    assert.equal(result.conflicts.length, 1);
+  });
+
+  await test("perbandingan nilai mengabaikan tanda baca → bukan conflict", () => {
+    const extraction = {
+      schemaVersion: "1.0",
+      extractionStatus: "success" as const,
+      fields: {
+        requirements: { value: "Usia 25 - 35", evidence: "Usia 25 - 35", source: "image" as const, confidence: "high" as const },
+      },
+      conflicts: [],
+      warnings: [],
+    };
+    const result = reconcileFields(
+      makeExtracted({ requirements: "Usia 25-35" }),
+      extraction
+    );
+    assert.deepEqual(result.conflicts, []);
+    assert.deepEqual(result.agreedFields, ["requirements"]);
+  });
+
+  // ── Enum toleran terhadap ejaan lain (ADR-14) ───────────────────────────
+
+  await test("enum alias: 'F&B' dipetakan ke fnb", () => {
+    const outcome = validateGeminiResponse(JSON.stringify({
+      schema_version: "1.0",
+      extraction_status: "success",
+      fields: {
+        category: { value: "F&B", evidence: "Restaurant Crew", source: "image", confidence: "high" },
+      },
+      conflicts: [], warnings: [],
+    }), { telegramText: null, ocrText: "Restaurant Crew (Jakarta Pusat)", combinedText: null });
+
+    assert.equal(outcome.extraction?.fields.category?.value, "fnb");
+  });
+
+  await test("enum alias: 'Full Time' dipetakan ke full_time", () => {
+    const outcome = validateGeminiResponse(JSON.stringify({
+      schema_version: "1.0",
+      extraction_status: "success",
+      fields: {
+        employmentType: { value: "Full Time", evidence: "Full-Time", source: "image", confidence: "high" },
+      },
+      conflicts: [], warnings: [],
+    }), { telegramText: null, ocrText: "Status: Full-Time (Onsite)", combinedText: null });
+
+    assert.equal(outcome.extraction?.fields.employmentType?.value, "full_time");
+  });
+
+  await test("enum di luar alias tetap ditolak", () => {
+    const outcome = validateGeminiResponse(JSON.stringify({
+      schema_version: "1.0",
+      extraction_status: "success",
+      fields: {
+        category: { value: "Teknisi Listrik", evidence: "Teknisi Listrik", source: "image", confidence: "high" },
+      },
+      conflicts: [], warnings: [],
+    }), { telegramText: null, ocrText: "Teknisi Listrik", combinedText: null });
+
+    assert.ok(outcome.invalidFields.includes("category"));
+  });
+
   // ── Cache (TDD §12) ─────────────────────────────────────────────────────
 
   await test("cache key sama untuk gambar & konfigurasi yang sama", () => {

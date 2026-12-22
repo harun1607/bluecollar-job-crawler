@@ -382,7 +382,25 @@ const CV_INSTRUCTION_FOLLOWUPS = new Set([
   "beserta", "dilampiri", "disertai", "anda", "kamu", "atau", "serta",
   "yang", "untuk", "email", "wa", "whatsapp", "lamaran", "data",
   "portofolio",
+  // Frasa "CV <kata>" yang jelas bukan badan usaha.
+  "terupdate", "terkini", "now", "baru", "resmi", "gratis", "datang",
+  "lokasi", "wajib", "bawa", "harus", "serta", "diteruskan",
 ]);
+
+/**
+ * Penanda bahwa nama badan usaha sudah selesai dansisanya kalimat promo.
+ * Nama perusahaan sering ditulis langsung diikuti kalimatnya, contoh:
+ * "PT Citius Solusi Indonesia Membuka Kesempatan Bergabung".
+ */
+const COMPANY_NAME_CUT_MARKERS = [
+  "tidak pernah",
+  "membuka kesempatan",
+  "membuka lowongan",
+  "bergabung",
+  "selamat bekerja",
+  "terbuka untuk",
+  "adalah badan usaha",
+];
 
 /** Kata pembuka yang cukup kuat sebagai penanda baris pengumuman (bukan serpihan OCR seperti "WE"). */
 const STRONG_PREAMBLE_WORDS = new Set([
@@ -471,7 +489,7 @@ function extractCompanyName(text: string): string | null {
   );
   if (labelMatch) {
     const candidate = labelMatch[1].trim();
-    if (candidate.length >= 3) return normalizeCompanyName(candidate);
+    if (candidate.length >= 3) return normalizeCompanyName(cutCompanyName(candidate));
   }
 
   const entityRegex = /\b((pt|cv|ud)\.?\s+([A-Za-z][^\n,;.]{2,50}))/gi;
@@ -481,7 +499,7 @@ function extractCompanyName(text: string): string | null {
       match[3].trim().split(/\s+/)[0]?.toLowerCase().replace(/[!?.,:]/g, "") ?? "";
     // "CV" + kata instruksi lamaran = Curriculum Vitae, bukan badan usaha.
     if (prefix === "cv" && CV_INSTRUCTION_FOLLOWUPS.has(firstWord)) continue;
-    return normalizeCompanyName(match[1]);
+    return normalizeCompanyName(cutCompanyName(match[1]));
   }
 
   // Jalur 3: kalimat "<Nama> (sedang) membuka lowongan ..." tanpa awalan PT/CV
@@ -490,6 +508,20 @@ function extractCompanyName(text: string): string | null {
 
   // Jalur 4: nama usaha berdiri sendiri (huruf kapital) tepat setelah baris pembuka
   return companyFromStandaloneLine(textNoEmail);
+}
+
+/**
+ * Potong nama badan usaha di penanda kalimat promo.
+ * "PT. Citius Solusi Indonesia Membuka Kesempatan Bergabun"
+ *   → "PT. Citius Solusi Indonesia"
+ */
+function cutCompanyName(raw: string): string {
+  let cut = raw;
+  for (const marker of COMPANY_NAME_CUT_MARKERS) {
+    const idx = cut.toLowerCase().indexOf(marker);
+    if (idx > 0) cut = cut.slice(0, idx);
+  }
+  return cut.trim();
 }
 
 function normalizeCompanyName(raw: string): string {

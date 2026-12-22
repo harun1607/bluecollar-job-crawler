@@ -157,6 +157,17 @@ export class GeminiService {
     return this.requestsThisRun;
   }
 
+  /**
+   * Reset circuit breaker.
+   *
+   * Dipakai setelah jeda (mis. pergantian jam) supaya error kapasitas
+   * provider tidak mengunci pipeline sepanjang hari.
+   */
+  resetCircuitBreaker(): void {
+    this.circuitOpen = false;
+    this.consecutiveFailures = 0;
+  }
+
   /** Orkestrasi satu request ekstraksi. */
   async extract(params: GeminiExtractParams): Promise<GeminiOutcome> {
     if (!this.isEnabled) {
@@ -294,7 +305,7 @@ export class GeminiService {
         const error = classifyError(err);
 
         if (error.retryable && attempt <= this.config.maxRetries) {
-          await this.backoff(attempt);
+          await this.backoff(attempt, error.category);
           continue;
         }
 
@@ -336,11 +347,18 @@ export class GeminiService {
   // Internal
   // -------------------------------------------------------------------------
 
-  /** Exponential backoff + jitter. */
-  private async backoff(attempt: number): Promise<void> {
+  /**
+   * Exponential backoff + jitter.
+   *
+   * Untuk error provider (503 "high demand") jeda minimum lebih panjang —
+   * error kapasitas biasanya butuh beberapa detik untuk mereda.
+   */
+  private async backoff(attempt: number, category?: GeminiErrorCategory): Promise<void> {
     const base = this.config.retryBaseDelayMs * Math.pow(2, attempt - 1);
-    const jitter = Math.floor(Math.random() * Math.max(1, base * 0.5));
-    await new Promise((r) => setTimeout(r, base + jitter));
+    const floor = category === "provider_unavailable" ? 10_000 : 0;
+    const wait = Math.max(base, floor);
+    const jitter = Math.floor(Math.random() * Math.max(1, wait * 0.5));
+    await new Promise((r) => setTimeout(r, wait + jitter));
   }
 
   private saveEntry(args: {

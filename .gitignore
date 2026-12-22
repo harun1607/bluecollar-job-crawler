@@ -21,6 +21,9 @@ logs/
 logs/
 scripts/*
 !scripts/test-gemini-pipeline.ts
+!scripts/benchmark-gemini.ts
+!scripts/benchmark-dataset.ts
+data/benchmark/
 .env.test
 ocr-service/.venv/
 __pycache__/

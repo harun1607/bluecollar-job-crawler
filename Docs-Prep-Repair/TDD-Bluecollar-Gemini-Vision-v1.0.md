@@ -1694,6 +1694,9 @@ Hal berikut tidak boleh diasumsikan sudah diputuskan:
 | ADR-11 | Rename camelCase → snake_case | `field-reconciler.ts` tetap camelCase; rename terjadi satu kali di `src/index.ts` saat membentuk `JobPosting` | Diimplementasikan |
 | ADR-12 | Nasib `applicationDeadline` | Opsi (b): internal/audit-only, tidak masuk CSV/DB. Dokumenasi di `src/job-posting.ts` | Diimplementasikan |
 | ADR-13 | Nasib `salaryText` | Opsi (b): dibuang setelah parsing; tidak masuk CSV/DB | Diimplementasikan |
+| ADR-14 | Ejaan enum dari model | Nilai enum dicocokkan dengan normalisasi (spasi/tanda hubung → `_`) plus tabel alias (`F&B` → `fnb`, `Full Time` → `full_time`, `per bulan` → `month`). Alias hanya memetakan ke enum kontrak, tidak menambah kategori baru | Diimplementasikan |
+| ADR-15 | Koreksi nilai extractor yang "terbukti salah" | TDD §Phase 5: hanya field kosong atau terbukti salah yang boleh diisi Gemini. Jika nilai extractor **tidak didukung teks sumber** dan nilai Gemini didukung → nilai extractor diganti (bukan conflict). Selain itu tetap conflict → `review` | Diimplementasikan (diukur lewat benchmark) |
+| ADR-16 | Model yang dipakai | Tidak di-hardcode. Benchmark 22 Des 2026: `gemini-3.5-flash-lite` (12 s/pemanggilan, schema diterima, 12/12 sukses); `gemini-3.8-flash` jalan tetapi 367 s/pemanggilan dan sempat kena 503 "high demand"; `gemini-2.5-flash`/`-lite` sudah "no longer available to new users" | Terverifikasi lewat benchmark |
 
 Catatan: ADR-08 dan ADR-10 sengaja belum dikerjakan. Tabel `extraction_ai_runs` pada bagian 16.2 tetap hanya usulan dan belum dibuat di `db/schema.sql`.
 

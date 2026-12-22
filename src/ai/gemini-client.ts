@@ -31,6 +31,13 @@ export interface GeminiClientOptions {
   apiKey:    string;
   model:     string;
   timeoutMs: number;
+  /**
+   * Level thinking model ("LOW", "MINIMAL", ...). Kosong = biarkan default
+   * provider. Menghemat waktu & token untuk tugas ekstraksi terstruktur.
+   */
+  thinkingLevel?: string;
+  /** Budget token thinking. 0 = thinking dimatikan. */
+  thinkingBudget?: number;
 }
 
 export class GeminiClient {
@@ -71,6 +78,18 @@ export class GeminiClient {
           responseSchema: GEMINI_RESPONSE_SCHEMA,
           temperature: 0,
           abortSignal: controller.signal,
+          ...(this.options.thinkingLevel || this.options.thinkingBudget !== undefined
+            ? {
+                thinkingConfig: {
+                  ...(this.options.thinkingLevel
+                    ? { thinkingLevel: this.options.thinkingLevel as never }
+                    : {}),
+                  ...(this.options.thinkingBudget !== undefined
+                    ? { thinkingBudget: this.options.thinkingBudget }
+                    : {}),
+                },
+              }
+            : {}),
         },
       });
 

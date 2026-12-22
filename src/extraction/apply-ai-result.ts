@@ -41,7 +41,7 @@ export function applyAiResult(params: ApplyAiParams): ApplyAiResult {
     };
   }
 
-  const recon = reconcileFields(extracted, extraction);
+  const recon = reconcileFields(extracted, extraction, rawText);
 
   if (mode !== "active") {
     // Shadow: data final tetap hasil pipeline lama.

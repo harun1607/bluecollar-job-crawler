@@ -117,6 +117,28 @@ function optionalEnvInt(key: string, defaultValue: number): number {
   return parsed;
 }
 
+/**
+ * Timeout request Gemini.
+ *
+ * Nama env yang diterima: GEMINI_TIMEOUT_MS (utama) atau
+ * GEMINI_REQUEST_TIMEOUT_MS (alias). Default 120000 — pengukuran awal
+ * menunjukkan panggilan multimodal butuh 35–90 detik, jadi 30 detik
+ * terlalu pendek dan memicu abort palsu.
+ */
+function geminiTimeoutMs(): number {
+  const primary   = process.env.GEMINI_TIMEOUT_MS?.trim();
+  const alias     = process.env.GEMINI_REQUEST_TIMEOUT_MS?.trim();
+  const raw       = primary && primary !== "" ? primary : alias;
+  if (!raw || raw === "") return 120000;
+  const parsed = parseInt(raw, 10);
+  if (isNaN(parsed)) {
+    throw new Error(
+      `Environment variable "GEMINI_TIMEOUT_MS" harus berupa angka integer, bukan "${raw}".`
+    );
+  }
+  return parsed;
+}
+
 /** Versi optionalEnvInt yang menolak angka negatif. */
 function optionalEnvNonNegativeInt(key: string, defaultValue: number): number {
   const parsed = optionalEnvInt(key, defaultValue);
@@ -273,7 +295,7 @@ function loadGeminiConfig(): GeminiConfig {
     mode:              mode,
     apiKey:            apiKey,
     model:             model,
-    timeoutMs:         optionalEnvNonNegativeInt("GEMINI_TIMEOUT_MS", 30000),
+    timeoutMs:         geminiTimeoutMs(),
     maxRetries:        optionalEnvNonNegativeInt("GEMINI_MAX_RETRIES", 2),
     retryBaseDelayMs:  optionalEnvNonNegativeInt("GEMINI_RETRY_BASE_DELAY_MS", 2000),
     maxRequestsPerRun: optionalEnvNonNegativeInt("GEMINI_MAX_REQUESTS_PER_RUN", 30),
