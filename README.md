@@ -22,12 +22,45 @@ Butuh Node.js 22 atau lebih baru.
 ```bash
 npm install
 npm run typecheck   # cek tipe TypeScript
+npm run preflight   # cek prasyarat (env, session, channel, service OCR)
 npm run crawl       # jalankan semua crawler
 ```
+
+### Prasyarat
+
+1. **`.env`** — salin `.env.example` lalu isi `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, dan `TELEGRAM_SESSION`.
+   Session Telegram berupa **string**, bukan path file. Generate sekali:
+
+   ```bash
+   npm run generate-session   #prints: TELEGRAM_SESSION=...
+   ```
+
+2. **Service OCR (PaddleOCR, Python)** — dijalankan terpisah di terminal lain:
+
+   ```bash
+   cd ocr-service
+   .venv/Scripts/python -m uvicorn main:app --port 8001
+   ```
+
+   Kalau service ini mati, crawl **tidak** berhenti: semua media ditandai `ocrStatus="failed"` dan teks poster dibaca Gemini Vision (jika aktif). `npm run preflight` menandai ini sebagai peringatan, bukan error.
+
+3. **Gemini Vision** (opsional) — isi `GEMINI_API_KEY` dan `GEMINI_MODEL` (model yang lolos benchmark: `gemini-3.5-flash-lite`), lalu `GEMINI_ENABLED=true`.
+
+`npm run preflight` gagal dengan kode keluar 1 kalau ada prasyarat wajib yang hilang, dan memberi daftar perbaikannya.
 
 Saat ini `npm run crawl` masih menulis `data/output/jobs-YYYYMMDD.csv`. Penyimpanan langsung ke PostgreSQL adalah task "[Crawler] Simpan hasil crawl langsung ke raw_job_postings". Setelah task itu selesai, `npm run crawl` menulis ke database lewat `DATABASE_URL` di `.env`, dan CSV hanya dibuat kalau diminta (misalnya `npm run crawl -- --csv`).
 
 Selama belum ada crawler yang terdaftar di `src/index.ts`, hasilnya masih kosong. Contoh data ada di [data/sample/jobs-sample.csv](data/sample/jobs-sample.csv).
+
+## Kalau ada masalah
+
+| Gejala | Penyebab | Perbaikan |
+|---|---|---|
+| `"Proses lain sedang berjalan (lock file ada)"` | Run sebelumnya mati sebelum melepas lock | Pastikan tidak ada proses crawler lain, lalu hapus `data/.crawler.lock` |
+| Crawl berhenti di tengah, ingin ulangi dari awal | Checkpoint sudah maju ke pesan terakhir | Hapus `data/checkpoint.json` (isi ulang pesan dari awal) |
+| Posting yang sama muncul lagi | Hash dedupe hilang | `data/dedupe-hashes.json` menyimpan hash lintas run |
+| Gemini tidak dipanggil | `GEMINI_ENABLED=false`, mode `disabled`, quality gate lolos, atau kuota harian habis | Cek `data/audit/gemini-audit.jsonl` (alasan routing tercatat) dan `data/gemini-usage.json` |
+| Semua media `ocrStatus="failed"` | Service PaddleOCR mati | Jalankan service OCR; crawl tetap jalan tanpa OCR |
 
 ## Integrasi Gemini Vision (opsional)
 

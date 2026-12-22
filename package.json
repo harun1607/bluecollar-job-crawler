@@ -8,6 +8,7 @@
   },
   "scripts": {
     "crawl": "tsx src/index.ts",
+    "preflight": "npx tsx scripts/preflight.ts",
     "typecheck": "tsc --noEmit",
     "generate-session": "tsx src/session-generator.ts",
     "validate": "npx tsx scripts/validate-extractor.ts",

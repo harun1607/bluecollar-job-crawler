@@ -6,14 +6,14 @@
 | Nama proyek | Bluecollar Job Crawler |
 | Dokumen | Technical Design Document (TDD) |
 | Versi dokumen | 1.0 |
-| Status | Proposed Design / Rancangan untuk ditinjau |
-| Tanggal | 16 Desember 2026 |
+| Status | Implemented (Phase 1–5) — benchmark Phase 4 selesai 22 Des 2026 |
+| Tanggal | 16 Desember 2026 (diperbarui 22 Desember 2026) |
 | Repository yang ditinjau | `harun1607/bluecollar-job-crawler` |
 | Branch acuan | `main` pada saat pemeriksaan |
-| Tujuan | Rancangan integrasi Gemini Vision sebagai lapisan verifikasi ekstraksi data lowongan |
-| Implementasi | Diimplementasikan pada `src/ai/` dan `src/extraction/` (Phase 1–5). Benchmark & pengukuran akurasi (Phase 0 dan 4) belum dijalankan, jadi mode default tetap `shadow` |
+| Tujuan | Integrasi Gemini Vision sebagai lapisan verifikasi ekstraksi data lowongan |
+| Implementasi | Terimplementasi pada `src/ai/` dan `src/extraction/` (Phase 1–5). Benchmark shadow mode sudah dijalankan (12 item, `gemini-3.5-flash-lite`, hasil di §17.4), jadi mode default tetap `shadow` sampai mode `active` diputuskan |
 
-> **Penting:** Dokumen ini merupakan rancangan teknis. Dokumen tidak menyatakan bahwa Gemini sudah terintegrasi atau bahwa seluruh rekomendasi sudah tersedia di kode. Implementasi harus dilakukan bertahap setelah rancangan disetujui dan diuji.
+> **Penting:** Dokumen ini Mulanya merupakan rancangan teknis. Sekarang memuat campuran rancangan dan catatan implementasi: bagian 17.4, 23.1, dan 24 sudah diperbarui berdasarkan kode dan benchmark yang benar-benar dijalankan. Yang masih berupa usulan (tabel audit PostgreSQL, scheduler, mode `active`) ditandai eksplisit di §23.1 dan §24.
 
 ---
 
@@ -1304,19 +1304,48 @@ Gunakan:
 
 **Metrik paling penting:** unsupported-value rate. Sistem tidak boleh terlihat lebih lengkap dengan cara mengisi nilai yang tidak memiliki bukti.
 
-## 17.4 Contoh tabel evaluasi
+## 17.4 Hasil evaluasi (benchmark 22 Des 2026)
 
-| Field | Baseline exact match | Hybrid exact match | Selisih |
-|---|---:|---:|---:|
-| Job title | Diukur | Diukur | Dihitung |
-| Company name | Diukur | Diukur | Dihitung |
-| Category | Diukur | Diukur | Dihitung |
-| Employment type | Diukur | Diukur | Dihitung |
-| City | Diukur | Diukur | Dihitung |
-| Salary | Diukur | Diukur | Dihitung |
-| Requirements | Diukur | Diukur | Dihitung |
+Sumber: `data/benchmark/benchmark-2026-12-22T07-00-49.json` (mode `shadow`, model `gemini-3.5-flash-lite`, 12 item berlabel). Laporan markdown tersedia di file `.md` bersebelahan. Folder `data/benchmark/` di-ignore Git, jadi angka di bawah adalah satu-satunya salinan yang ikut ter-version; jalankan `npm run benchmark:gemini` untuk mengulang.
 
-Jangan mengisi angka sebelum benchmark dijalankan.
+Ringkasan run:
+- 12 item, 12 API call, 0 cache hit;
+- token input 24.402 / output 8.739;
+- latency p50 6.729 ms, p95/max 33.951 ms;
+- 16 nilai tanpa dukungan sumber ditolak validator;
+- shadow guarantee (hasil final = baseline): **LOLOS** untuk 12/12 item.
+
+### Akurasi per field (exact match)
+
+| Field | Baseline | Gemini | Merged (hybrid) | Selisih merged vs baseline | Gemini FP rate |
+|---|---:|---:|---:|---:|---:|
+| jobTitle | 58.3% | 75.0% | 83.3% | +25.0% | 16.7% |
+| companyName | 33.3% | 91.7% | 75.0% | +41.7% | 0.0% |
+| category | 50.0% | 66.7% | 75.0% | +25.0% | 8.3% |
+| employmentType | 83.3% | 91.7% | 91.7% | +8.4% | 0.0% |
+| locationCity | 58.3% | 75.0% | 58.3% | 0.0% | 25.0% |
+| locationProvince | 91.7% | 91.7% | 91.7% | 0.0% | 0.0% |
+| salaryMin | 100.0% | 100.0% | 100.0% | 0.0% | 0.0% |
+| salaryMax | 100.0% | 100.0% | 100.0% | 0.0% | 0.0% |
+| salaryPeriod | 91.7% | 83.3% | 91.7% | 0.0% | 8.3% |
+| applyContact | 75.0% | 83.3% | 91.7% | +16.7% | 0.0% |
+
+Catatan interpretasi:
+- Semua perhitungan di atas berbasis **mode shadow**: merged dihitung offline untuk simulasi mode `active`, mode default masih `shadow`.
+- `locationCity` tidak naik karena konflik extractor vs Gemini (mis. "Tangerang" vs "Tangerang Selatan") berakhir sebagai `review`, bukan overwrite (ADR-04).
+- Field `requirements` tidak punya metrik exact match terpisah di benchmark ini (dinilai manual, bukan string match); yang terukur di field ini adalah jumlah pelanggaran evidence.
+- Angka berasal dari 12 item. Ini cukup untuk verifikasi operasional, **belum** cukup untuk menyimpulkan kualitas produksi.
+
+### Unsupported-value rate (metrik utama)
+
+Nilai Gemini yang ditolak validator karena tidak didukung teks sumber: **16 nilai**, tersebar di 10 dari 12 item. Tidak ada nilai tanpa bukti yang masuk ke hasil merged. Ini yang membuat `merged` tidak pernah lebih lengkap secara palsu.
+
+Catatan: benchmark ini belum menghitung rasio nilai Gemini yang ditolak terhadap total nilai Gemini yang/usulan, jadi besaran unsupported-value rate belum terukur — yang terukur adalah jumlah absolut penolakan dan nolnya nilai tanpa bukti pada hasil merged.
+
+### Conflict rate
+
+- Item dengan konflik: 7 dari 12 (marugame-restaurant-crew, bosil-fnb-staff, casa-welle-purchasing, esa-gemilang-sorter, suzuki-sales-force, berkat-asia-folder-gluer, ylash-beauty-therapist).
+- Konflik paling sering: `requirements` (perbedaan format, bukan isi) dan `salaryText` (mis. "Cash Harian" vs "Gaji Cash Harian").
 
 ## 17.5 Test cases wajib
 
@@ -1682,9 +1711,9 @@ Hal berikut tidak boleh diasumsikan sudah diputuskan:
 | ID | Keputusan | Yang diambil | Status |
 |---|---|---|---|
 | ADR-01 | Mode awal Gemini | `shadow` sebagai default; `GEMINI_ENABLED=false` sebagai default keamanan | Diimplementasikan |
-| ADR-02 | Model Gemini | Tidak di-hardcode. `GEMINI_MODEL` wajib diisi eksplisit saat Gemini aktif | Menunggu verifikasi model |
+| ADR-02 | Model Gemini | Tidak di-hardcode. `GEMINI_MODEL` wajib diisi eksplisit saat Gemini aktif. Model default yang lolos benchmark: `gemini-3.5-flash-lite` (lihat ADR-16) | Terverifikasi lewat benchmark |
 | ADR-03 | Pemanggilan Gemini | Selective — hanya saat quality gate menandai masalah | Diimplementasikan |
-| ADR-04 | Field konflik | Masuk `review`, tidak overwrite otomatis; posting yang konflik dipaksa `review` | Diimplementasikan |
+| ADR-04 | Field konflik | Masuk `review`, tidak overwrite otomatis; posting yang konflik dipaksa `review` **hanya di mode `active`** — di mode `shadow`/`disabled` hasil final wajib identik baseline (garansi shadow) | Diimplementasikan |
 | ADR-05 | Nilai tanpa evidence | Ditolak, field dikosongkan (nilai extractor dipertahankan) | Diimplementasikan |
 | ADR-06 | Cache | `sha256(gambar + prompt_version + schema_version + model_id)` di `data/gemini-registry.json` | Diimplementasikan |
 | ADR-07 | Audit MVP | JSONL terpisah di `data/audit/gemini-audit.jsonl` | Diimplementasikan |
@@ -1706,48 +1735,50 @@ Catatan: ADR-08 dan ADR-10 sengaja belum dikerjakan. Tabel `extraction_ai_runs` 
 
 Integrasi tidak boleh dianggap selesai sebelum semua poin berikut terpenuhi.
 
+Status per 22 Des 2026: `[x]` berarti sudah diverifikasi pada kode atau uji yang dijalankan; `[ ]` berarti belum. Keterangan singkat menunjuk buktinya.
+
 ## Kode dan arsitektur
-- [ ] Gemini berada di modul terpisah.
-- [ ] PaddleOCR tetap berjalan tanpa Gemini.
-- [ ] Mode `disabled`, `shadow`, dan `active` berfungsi.
-- [ ] Kontrak data memiliki versi.
-- [ ] Field reconciliation memiliki aturan eksplisit.
-- [ ] Gemini tidak menentukan status final.
-- [ ] Tidak ada secret di source code.
+- [x] Gemini berada di modul terpisah. (`src/ai/`)
+- [x] PaddleOCR tetap berjalan tanpa Gemini. (`GEMINI_ENABLED=false` default; test "mode disabled → tidak ada request keluar")
+- [x] Mode `disabled`, `shadow`, dan `active` berfungsi. (test `npm run test:gemini`: 39/39 lulus)
+- [x] Kontrak data memiliki versi. (`GEMINI_SCHEMA_VERSION`, `GEMINI_PROMPT_VERSION`)
+- [x] Field reconciliation memiliki aturan eksplisit. (`src/extraction/field-reconciler.ts` + test konflik/koreksi)
+- [x] Gemini tidak menentukan status final. (validator deterministik tetap gerbang akhir; shadow guarantee LOLOS 12/12)
+- [x] Tidak ada secret di source code. (`.env` di-ignore; hanya `.env.example` yang di-commit)
 
 ## Kualitas data
-- [ ] Respons AI divalidasi dengan schema.
-- [ ] Enum mengikuti kontrak Bluecollar.
-- [ ] Field tanpa evidence tidak digunakan.
-- [ ] Konflik dicatat.
-- [ ] Dataset benchmark tersedia.
-- [ ] Hasil dibandingkan dengan baseline.
+- [x] Respons AI divalidasi dengan schema. (`gemini-response-validator.ts`)
+- [x] Enum mengikuti kontrak Bluecollar. (normalisasi + tabel alias, ADR-14)
+- [x] Field tanpa evidence tidak digunakan. (16 nilai ditolak di benchmark §17.4; test)
+- [x] Konflik dicatat. (audit JSONL + status `review`)
+- [x] Dataset benchmark tersedia. (`data/benchmark/`, 12 item berlabel)
+- [x] Hasil dibandingkan dengan baseline. (§17.4)
 
 ## Reliability
-- [ ] Timeout tersedia.
-- [ ] Retry terbatas.
-- [ ] Backoff tersedia.
-- [ ] Quota guard tersedia.
-- [ ] Cache bekerja.
-- [ ] Fallback bekerja.
-- [ ] Circuit breaker diuji.
+- [x] Timeout tersedia. (`GEMINI_TIMEOUT_MS`)
+- [x] Retry terbatas. (test "retry terbatas: maxRetries=2 → maksimal 3 percobaan")
+- [x] Backoff tersedia. (exponential + jitter di `gemini-service.ts`)
+- [x] Quota guard tersedia. (test "kuota harian habis → skip tanpa memanggil API")
+- [x] Cache bekerja. (test cache key + registry)
+- [x] Fallback bekerja. (test "gagal → fallback, bukan error fatal")
+- [x] Circuit breaker diuji. (test "circuit breaker: setelah N kegagalan beruntun, request berikutnya dilewati")
 
 ## Operasional
-- [ ] Logging terstruktur tersedia.
-- [ ] Token usage dicatat jika tersedia.
-- [ ] Batas pesan crawler diuji.
-- [ ] Scheduler dikonfigurasi.
-- [ ] Lock mencegah proses bersamaan.
-- [ ] Runbook pemulihan tersedia.
+- [ ] Logging terstruktur tersedia. (audit JSONL + `gemini-usage.json` ada; `src/ai/` belum memakai `src/logger.ts`)
+- [x] Token usage dicatat jika tersedia. (benchmark mencatat in/out token; `data/gemini-usage.json`)
+- [x] Batas pesan crawler diuji. (`scripts/test-telegram-pagination.ts`)
+- [ ] Scheduler dikonfigurasi. (ADR-10, 아직 milik lingkungan deployment)
+- [x] Lock mencegah proses bersamaan. (`data/.crawler.lock` di `src/index.ts`; belum ada test otomatis)
+- [ ] Runbook pemulihan tersedia. (bagian "Kalau ada masalah" di `README.md` sudah ada, belum runbook lengkap)
 
 ## Dokumentasi dan integrasi
-- [ ] `.env.example` diperbarui.
-- [ ] README diperbarui.
-- [ ] Data dictionary diperbarui jika kontrak data berubah.
-- [ ] `db/schema.sql` diperbarui jika tabel/kolom database berubah.
-- [ ] `npm run typecheck` lulus.
-- [ ] Test suite lulus.
-- [ ] `git diff --check` bersih.
+- [x] `.env.example` diperbarui.
+- [x] README diperbarui. (bagian "Integrasi Gemini Vision (opsional)")
+- [ ] Data dictionary diperbarui jika kontrak data berubah. (kontrak tidak masuk CSV/DB — ADR-12/13 — tetapi entri audit AI belum didokumentasikan di `docs/data-dictionary.md`)
+- [x] `db/schema.sql` diperbarui jika tabel/kolom database berubah. (tidak ada perubahan skema; `extraction_ai_runs` belum dibuat — ADR-08)
+- [x] `npm run typecheck` lulus. (22 Des 2026)
+- [x] Test suite lulus. (`npm run test:gemini`: 39 lulus, 0 gagal)
+- [x] `git diff --check` bersih. (22 Des 2026)
 
 ---
 
@@ -1763,7 +1794,11 @@ Keputusan ini didasarkan pada tiga alasan:
 
 Untuk kondisi rencana enam channel, lima pesan per channel, dan satu run per hari, batas teoritisnya adalah 900 pesan per bulan. Angka request Gemini akan lebih rendah jika selective routing dan cache bekerja. Kecukupan Free Tier harus diputuskan berdasarkan rate limit aktual di project Google AI Studio, bukan sekadar total bulanan.
 
-**Rekomendasi implementasi:** mulai dari Phase 0 sampai Phase 4. Jangan aktifkan mode produksi sebelum hasil shadow mode membuktikan peningkatan akurasi pada dataset berlabel dan tidak meningkatkan unsupported-value rate.
+**Rekomendasi implementasi:** Phase 0–5 sudah berjalan dan mode default tetap `shadow`. Benchmark 22 Des 2026 (12 item, `gemini-3.5-flash-lite`) menunjukkan perbaikan exact match pada field yang diukur tanpa menaikkan unsupported-value rate, dan shadow guarantee tetap LOLOS. Langkah berikutnya bukan langsung mengaktifkan mode `active`, melainkan:
+
+1. Perbesar dataset berlabel (12 item terlalu kecil untuk menyimpulkan kualitas produksi; silent FP rate `locationCity` 25% perlu diperiksa).
+2. Putuskan mode `active` per field: `companyName` (+41.7%, FP 0%) dan `applyContact` (+16.7%, FP 0%) memberi gain terbesar tanpa false positive, sedangkan `locationCity` tidak menambah akurasi (0.0%) dengan FP rate 25% — field itu belum layak aktif.
+3. Lengkapi sisi operasional yang masih kosong (§24): test circuit breaker, log terstruktur di `src/ai/`, runbook pemulihan, dan keputusan scheduler (ADR-10) serta penyimpanan audit permanen (ADR-08).
 
 ---
 

@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { assessQuality } from "../src/extraction/quality-assessor.ts";
 import { reconcileFields } from "../src/extraction/field-reconciler.ts";
-import { applyAiResult } from "../src/extraction/apply-ai-result.ts";
+import { applyAiResult, aiConflictsAffectStatus } from "../src/extraction/apply-ai-result.ts";
 import { normalizeJob } from "../src/normalizer.ts";
 import { validateGeminiResponse } from "../src/ai/gemini-response-validator.ts";
 import {
@@ -297,6 +297,17 @@ async function run(): Promise<void> {
     const result = reconcileFields(makeExtracted({ requirements: null }), extraction);
     assert.equal(result.job.requirements, "Minimal SMA/SMK");
     assert.deepEqual(result.appliedFields, ["requirements"]);
+  });
+
+  await test("mode shadow: konflik Gemini tidak mengubah status final", () => {
+    // Shadow wajib menjaga hasil final sama dengan baseline (TDD §6.6).
+    assert.equal(aiConflictsAffectStatus("shadow", ["jobTitle: a vs b"]), false);
+    assert.equal(aiConflictsAffectStatus("disabled", ["jobTitle: a vs b"]), false);
+  });
+
+  await test("mode active: konflik Gemini memaksa status review", () => {
+    assert.equal(aiConflictsAffectStatus("active", ["jobTitle: a vs b"]), true);
+    assert.equal(aiConflictsAffectStatus("active", []), false);
   });
 
   await test("extractor dan Gemini berbeda → conflict, tidak overwrite", () => {
@@ -637,6 +648,44 @@ async function run(): Promise<void> {
     assert.equal(outcome.status, "failed");
     assert.equal(outcome.errorCode, "rate_limit");
     assert.equal(attempts, 3);
+  });
+
+  await test("circuit breaker: setelah N kegagalan beruntun, request berikutnya dilewati", async () => {
+    let attempts = 0;
+    const client = {
+      extract: async () => {
+        attempts++;
+        throw new GeminiError("provider_unavailable", "service down", true);
+      },
+    } as unknown as GeminiClient;
+
+    const service = new GeminiService(
+      {
+        enabled: true, mode: "shadow", model: "m", timeoutMs: 1000,
+        maxRetries: 0, retryBaseDelayMs: 1, maxRequestsPerRun: 10,
+        maxRequestsPerDay: 10, cacheEnabled: false, circuitBreakerThreshold: 2,
+      },
+      client,
+      new GeminiRegistry(path.join(tmpDir, "registry.json")),
+      new GeminiUsageTracker(path.join(tmpDir, "usage.json"))
+    );
+
+    const params = {
+      images: [{ filePath: imagePath, mimeType: IMAGE_MIME }],
+      telegramText: null, ocrText: null, combinedText: null,
+      initialExtraction: makeExtracted(),
+    };
+
+    const first  = await service.extract(params);
+    const second = await service.extract(params);
+    const third  = await service.extract(params);
+
+    assert.equal(first.status, "failed");
+    assert.equal(second.status, "failed");
+    // Setelah ambang tercapai, breaker terbuka: request ketiga tidak menyentuh API.
+    assert.equal(third.status, "skipped");
+    assert.equal(third.reason, "ai_skipped_circuit_open");
+    assert.equal(attempts, 2);
   });
 
   await test("error permanen (401) tidak di-retry", async () => {

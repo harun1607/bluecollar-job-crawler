@@ -30,7 +30,7 @@ import { GeminiRegistry }    from "./ai/gemini-registry.ts";
 import { GeminiService, GeminiUsageTracker } from "./ai/gemini-service.ts";
 import { AuditWriter }       from "./ai/audit-writer.ts";
 import { assessQuality }     from "./extraction/quality-assessor.ts";
-import { applyAiResult }    from "./extraction/apply-ai-result.ts";
+import { applyAiResult, aiConflictsAffectStatus } from "./extraction/apply-ai-result.ts";
 import type { ProcessedMedia } from "./extraction/extraction-types.ts";
 import { TelegramClient } from "telegram";
 import { Deduplicator } from "./deduplicator.ts";
@@ -276,11 +276,12 @@ async function main(): Promise<void> {
     const engineName = await initOcr();
     log.info("orchestrator", "Engine OCR siap.", { engine: engineName });
   } catch (err) {
-    log.fatal("orchestrator", "Engine OCR gagal diinisialisasi. Proses dihentikan.", err);
-    await collector.disconnect();
-    await disposeOcr();
-    await releaseLock();
-    process.exit(1);
+    // OCR mati bukan kondisi fatal: semua media jadi ocrStatus="failed",
+    // tapi Gemini Vision membaca gambar aslinya (TDD §6.5). Crawl tetap jalan.
+    log.warn("orchestrator", "Engine OCR gagal diinisialisasi. Lanjut tanpa OCR.", {
+      errorCode:    (err as Error).name,
+      errorDetails: (err as Error).message,
+    });
   }
 
   //  Gemini Vision (opsional — aktif hanya bila dikonfigurasi)
@@ -577,7 +578,8 @@ async function main(): Promise<void> {
         const validation = validateJob(normalized, text);
 
         // Konflik antara extractor dan Gemini → arahkan ke review.
-        if (aiConflicts.length > 0 && validation.status === "accepted") {
+        // Hanya mode `active`: di shadow/disabled hasil final harus identik baseline.
+        if (aiConflictsAffectStatus(config.gemini.mode, aiConflicts) && validation.status === "accepted") {
           validation.status = "review";
           validation.reasons = [
             ...validation.reasons,

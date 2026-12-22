@@ -156,3 +156,33 @@ Status: Selesai
 
 Satu kegagalan yang tersisa (`hasCompany` sampel #4) adalah edge case â€” domain email yang mirip nama perusahaan, tidak bisa diselesaikan tanpa konteks tambahan.
 
+
+---
+
+#### P8 - Gemini Vision: TDD diperbarui + pipeline dibuat jalan nyata
+
+Tanggal: 2026-12-22/23. Status: selesai, belum di-commit (disimpan oleh penulis repo).
+
+**Dokumen (TDD-Bluecollar-Gemini-Vision-v1.0.md):**
+- Header: status `Proposed Design` -> `Implemented (Phase 1-5)`.
+- 17.4 diisi angka benchmark nyata (`data/benchmark/benchmark-2026-12-22T07-00-49.json`, mode shadow, model `gemini-3.5-flash-lite`, 12 item): akurasi per field, 16 nilai tanpa evidence ditolak di 10/12 item, konflik di 7/12 item.
+- 23.1: ADR-02 -> terverifikasi; ADR-04 -> konflik hanya menaikkan status di mode `active`; ADR-14/15/16 ditambahkan.
+- 24: checklist 29/33 tercentang. Sisa 4: logging terstruktur di `src/ai/`, scheduler (ADR-10), runbook lengkap, entri audit AI di `docs/data-dictionary.md`.
+
+**Bug yang ketahuan dari run nyata:**
+1. `src/index.ts` + `src/ocr/ocr-service.ts`: service PaddleOCR mati -> run fatal exit 1. Sekarang degradas (semua media `ocrStatus="failed"`, Gemini tetap membaca gambar asli, sesuai TDD 6.5).
+2. Mode `shadow` menaikkan status posting ke `review` karena konflik AI -> hasil final != baseline (garansi shadow dilanggar). Diperbaiki dengan `aiConflictsAffectStatus()` di `src/extraction/apply-ai-result.ts`; hanya mode `active` yang boleh mengubah status.
+
+**Fasilitas baru:**
+- `scripts/preflight.ts` + `npm run preflight`: cek env wajib, session Telegram, channel aktif, key/model Gemini, health service OCR. Exit 1 + daftar perbaikan kalau ada prasyarat fatal.
+- `.env.example` lengkap (Telegram, storage, OCR, DB, logging) + `GEMINI_MODEL=gemini-3.5-flash-lite`.
+- `README.md`: bagian prasyarat (start service OCR, generate session) + tabel "Kalau ada masalah".
+- Test circuit breaker (DoD item yang kosong). `npm run test:gemini`: 42 lulus, 0 gagal.
+
+**Verifikasi:** `tsc --noEmit` OK; 3 run nyata ke Telegram (baseline vs shadow: accepted/review/rejected identik, CSV shadow tidak berubah); `git diff --check` bersih.
+
+**Belum dikerjakan / langkah berikutnya:**
+- 1 run kecil mode `active` + review manual (Active mode belum pernah dipakai sungguhan; selalu shadow).
+- 4 checklist §24 yang tersisa; Phase 6 (scheduler, runbook, retensi audit, alert) belum mulai.
+- `extraction_ai_runs` (ADR-08) ditunda ke Phase 3 PostgreSQL = ranah mentor; `src/db/schema.sql` sengaja tidak disentuh.
+- `data/media/` belum di-gitignore -> file gambar hasil download muncul untracked (dibiarkan, jangan commit).

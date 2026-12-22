@@ -23,7 +23,13 @@ let engine: OcrEngine | null = null;
 /** Panggil sekali sebelum crawl. Melempar error jika engine tidak siap. */
 export async function initOcr(): Promise<string> {
   engine = createOcrEngine();
-  await engine.initialize?.();
+  try {
+    await engine.initialize?.();
+  } catch (err) {
+    // Jangan sisakan engine yang belum siap — pemanggil boleh lanjut tanpa OCR.
+    engine = null;
+    throw err;
+  }
   return engine.name;
 }
 

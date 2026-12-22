@@ -29,6 +29,17 @@ export interface ApplyAiResult {
   agreedFields:  string[];
 }
 
+/**
+ * Apakah konflik Gemini boleh mengubah status final posting.
+ *
+ * Hanya mode `active` yang boleh mengubah hasil (TDD §6.6): pada mode
+ * `shadow`/`disabled` hasil final wajib identik dengan baseline, konflik
+ * hanya dicatat di audit JSONL.
+ */
+export function aiConflictsAffectStatus(mode: GeminiMode, conflicts: string[]): boolean {
+  return mode === "active" && conflicts.length > 0;
+}
+
 export function applyAiResult(params: ApplyAiParams): ApplyAiResult {
   const { extracted, normalized, mode, extraction, rawText } = params;
 
