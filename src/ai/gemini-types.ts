@@ -124,6 +124,25 @@ export const GEMINI_ENUM_ALIASES: Record<string, Record<string, string>> = {
 export const GEMINI_SCHEMA_VERSION = "1.0";
 export const GEMINI_PROMPT_VERSION = "1.0";
 
+/**
+ * Antarmuka logger minimal untuk modul AI.
+ *
+ * Sengaja structural — bukan class Logger — supaya src/ai/ tidak terikat
+ * pada implementasi logger dan mudah diuji dengan stub. Logger di
+ * src/logger.ts memenuhi antarmuka ini.
+ */
+export interface AiLogger {
+  debug(module: string, message: string, meta?: Record<string, unknown>): void;
+  info(module: string, message: string, meta?: Record<string, unknown>): void;
+  warn(module: string, message: string, meta?: Record<string, unknown>): void;
+  error(
+    module: string,
+    message: string,
+    err?: unknown,
+    meta?: Record<string, unknown>
+  ): void;
+}
+
 /** Field yang nilai angkanya berupa number, bukan string. */
 export const GEMINI_NUMBER_FIELDS: readonly GeminiFieldKey[] = [
   "salaryMin", "salaryMax",

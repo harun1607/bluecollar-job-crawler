@@ -1740,7 +1740,7 @@ Status per 22 Des 2026: `[x]` berarti sudah diverifikasi pada kode atau uji yang
 ## Kode dan arsitektur
 - [x] Gemini berada di modul terpisah. (`src/ai/`)
 - [x] PaddleOCR tetap berjalan tanpa Gemini. (`GEMINI_ENABLED=false` default; test "mode disabled → tidak ada request keluar")
-- [x] Mode `disabled`, `shadow`, dan `active` berfungsi. (test `npm run test:gemini`: 39/39 lulus)
+- [x] Mode `disabled`, `shadow`, dan `active` berfungsi. (test `npm run test:gemini`: 48/48 lulus)
 - [x] Kontrak data memiliki versi. (`GEMINI_SCHEMA_VERSION`, `GEMINI_PROMPT_VERSION`)
 - [x] Field reconciliation memiliki aturan eksplisit. (`src/extraction/field-reconciler.ts` + test konflik/koreksi)
 - [x] Gemini tidak menentukan status final. (validator deterministik tetap gerbang akhir; shadow guarantee LOLOS 12/12)
@@ -1764,20 +1764,20 @@ Status per 22 Des 2026: `[x]` berarti sudah diverifikasi pada kode atau uji yang
 - [x] Circuit breaker diuji. (test "circuit breaker: setelah N kegagalan beruntun, request berikutnya dilewati")
 
 ## Operasional
-- [ ] Logging terstruktur tersedia. (audit JSONL + `gemini-usage.json` ada; `src/ai/` belum memakai `src/logger.ts`)
+- [x] Logging terstruktur tersedia. (`src/ai/gemini-service.ts` + `src/ai/gemini-client.ts` memakai `src/logger.ts` lewat antarmuka `AiLogger`; event request, cache hit, retry, circuit breaker, sukses, dan error tercatat di `logs/crawler-*.log`. Audit JSONL tetap terpisah)
 - [x] Token usage dicatat jika tersedia. (benchmark mencatat in/out token; `data/gemini-usage.json`)
 - [x] Batas pesan crawler diuji. (`scripts/test-telegram-pagination.ts`)
 - [ ] Scheduler dikonfigurasi. (ADR-10, 아직 milik lingkungan deployment)
-- [x] Lock mencegah proses bersamaan. (`data/.crawler.lock` di `src/index.ts`; belum ada test otomatis)
-- [ ] Runbook pemulihan tersedia. (bagian "Kalau ada masalah" di `README.md` sudah ada, belum runbook lengkap)
+- [x] Lock mencegah proses bersamaan. (logika lock dipisah ke `src/crawler-lock.ts`; test otomatis `npm run test:lock`: 6 lulus, 0 gagal)
+- [x] Runbook pemulihan tersedia. (`docs/runbook-pemulihan-crawler.md`: diagnosis berurutan, 11 skenario kegagalan + langkah pemulihan, cara mematikan AI tanpa mengubah kode, dan daftar bahan eskalasi)
 
 ## Dokumentasi dan integrasi
 - [x] `.env.example` diperbarui.
 - [x] README diperbarui. (bagian "Integrasi Gemini Vision (opsional)")
-- [ ] Data dictionary diperbarui jika kontrak data berubah. (kontrak tidak masuk CSV/DB — ADR-12/13 — tetapi entri audit AI belum didokumentasikan di `docs/data-dictionary.md`)
+- [x] Data dictionary diperbarui jika kontrak data berubah. (kontrak tidak masuk CSV/DB — ADR-12/13 — entri jejak proses AI didokumentasikan di `docs/data-dictionary.md`: audit JSONL, registry, usage, dan log terstruktur)
 - [x] `db/schema.sql` diperbarui jika tabel/kolom database berubah. (tidak ada perubahan skema; `extraction_ai_runs` belum dibuat — ADR-08)
 - [x] `npm run typecheck` lulus. (22 Des 2026)
-- [x] Test suite lulus. (`npm run test:gemini`: 39 lulus, 0 gagal)
+- [x] Test suite lulus. (`npm run test:gemini`: 48 lulus, 0 gagal)
 - [x] `git diff --check` bersih. (22 Des 2026)
 
 ---
@@ -1798,7 +1798,7 @@ Untuk kondisi rencana enam channel, lima pesan per channel, dan satu run per har
 
 1. Perbesar dataset berlabel (12 item terlalu kecil untuk menyimpulkan kualitas produksi; silent FP rate `locationCity` 25% perlu diperiksa).
 2. Putuskan mode `active` per field: `companyName` (+41.7%, FP 0%) dan `applyContact` (+16.7%, FP 0%) memberi gain terbesar tanpa false positive, sedangkan `locationCity` tidak menambah akurasi (0.0%) dengan FP rate 25% — field itu belum layak aktif.
-3. Lengkapi sisi operasional yang masih kosong (§24): test circuit breaker, log terstruktur di `src/ai/`, runbook pemulihan, dan keputusan scheduler (ADR-10) serta penyimpanan audit permanen (ADR-08).
+3. Lengkapi sisi operasional yang masih kosong (§24): runbook pemulihan, keputusan scheduler (ADR-10), penyimpanan audit permanen (ADR-08), dan entri audit AI di `docs/data-dictionary.md`. (Test circuit breaker dan log terstruktur di `src/ai/` sudah selesai.)
 
 ---
 

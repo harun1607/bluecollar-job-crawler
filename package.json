@@ -13,6 +13,7 @@
     "generate-session": "tsx src/session-generator.ts",
     "validate": "npx tsx scripts/validate-extractor.ts",
     "test:gemini": "npx tsx scripts/test-gemini-pipeline.ts",
+    "test:lock": "npx tsx scripts/test-crawler-lock.ts",
     "benchmark:gemini": "npx tsx scripts/benchmark-gemini.ts",
     "probe:gemini": "npx tsx scripts/probe-gemini.ts"
   },

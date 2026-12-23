@@ -4,7 +4,8 @@ dist/
 .env.exxample
 data/output/
 data/raw/
-#data/media/
+data/media/
+data/.crawler.lock
 data/output-test/
 *.log
 channels.json
@@ -21,6 +22,7 @@ logs/
 logs/
 scripts/*
 !scripts/test-gemini-pipeline.ts
+!scripts/test-crawler-lock.ts
 !scripts/benchmark-gemini.ts
 !scripts/benchmark-dataset.ts
 !scripts/preflight.ts

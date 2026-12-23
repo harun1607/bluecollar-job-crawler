@@ -39,34 +39,13 @@ import { Deduplicator } from "./deduplicator.ts";
 // Lock — cegah dua proses jalan bersamaan
 // ---------------------------------------------------------------------------
 
-import { open, unlink } from "node:fs/promises";
 import { unlinkSync }   from "node:fs";
-import { resolve }      from "node:path";
+import { acquireLock, releaseLock, DEFAULT_LOCK_FILE } from "./crawler-lock.ts";
 
-const LOCK_FILE = resolve("data/.crawler.lock");
+const LOCK_FILE = DEFAULT_LOCK_FILE;
 /** Simpan checkpoint setiap N pesan berhasil diproses. */
 const CHECKPOINT_SAVE_INTERVAL =
   parseInt(process.env.CHECKPOINT_SAVE_INTERVAL ?? "10", 10);
-
-async function acquireLock(): Promise<boolean> {
-  try {
-    // "wx" = buat file baru, gagal jika sudah ada
-    const fh = await open(LOCK_FILE, "wx");
-    await fh.writeFile(String(process.pid), "utf8");
-    await fh.close();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function releaseLock(): Promise<void> {
-  try {
-    await unlink(LOCK_FILE);
-  } catch {
-    // Tidak apa-apa jika file sudah tidak ada
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Proses download + OCR untuk SATU pesan (dipakai untuk pesan tunggal
@@ -301,7 +280,7 @@ async function main(): Promise<void> {
       apiKey:    config.gemini.apiKey,
       model:     config.gemini.model,
       timeoutMs: config.gemini.timeoutMs,
-    });
+    }, log);
 
     geminiService = new GeminiService(
       {
@@ -318,7 +297,8 @@ async function main(): Promise<void> {
       },
       geminiClient,
       geminiRegistry,
-      usage
+      usage,
+      log
     );
 
     log.info("orchestrator", "Gemini Vision siap.", {

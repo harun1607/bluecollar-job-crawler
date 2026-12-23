@@ -20,7 +20,7 @@ import {
   GEMINI_PROMPT_VERSION,
   GEMINI_SCHEMA_VERSION,
 } from "./gemini-types.ts";
-import type { GeminiExtraction, GeminiMode } from "./gemini-types.ts";
+import type { GeminiExtraction, GeminiMode, AiLogger } from "./gemini-types.ts";
 import type { ExtractedJob } from "../extractor.ts";
 
 export interface GeminiServiceConfig {
@@ -137,6 +137,9 @@ class GeminiUsageTracker {
   }
 }
 
+/** Module name untuk field `module` pada log terstruktur. */
+const AI_MODULE = "ai/gemini-service";
+
 export class GeminiService {
   private requestsThisRun = 0;
   private consecutiveFailures = 0;
@@ -146,7 +149,9 @@ export class GeminiService {
     private readonly config: GeminiServiceConfig,
     private readonly client: GeminiClient,
     private readonly registry: GeminiRegistry,
-    private readonly usage: GeminiUsageTracker
+    private readonly usage: GeminiUsageTracker,
+    /** Logger opsional — tanpa logger modul tetap berjalan (mis. unit test). */
+    private readonly logger?: AiLogger
   ) {}
 
   get isEnabled(): boolean {
@@ -171,19 +176,37 @@ export class GeminiService {
   /** Orkestrasi satu request ekstraksi. */
   async extract(params: GeminiExtractParams): Promise<GeminiOutcome> {
     if (!this.isEnabled) {
+      this.logger?.debug(AI_MODULE, "Gemini dinonaktifkan — request dilewati.", {
+        reason: "gemini_disabled",
+      });
       return { status: "skipped", reason: "gemini_disabled", cacheHit: false };
     }
 
     if (this.circuitOpen) {
+      this.logger?.warn(AI_MODULE, "Circuit breaker terbuka — request dilewati.", {
+        reason:             "ai_skipped_circuit_open",
+        consecutiveFailures: this.consecutiveFailures,
+      });
       return { status: "skipped", reason: "ai_skipped_circuit_open", cacheHit: false };
     }
 
     if (this.config.maxRequestsPerRun > 0 &&
         this.requestsThisRun >= this.config.maxRequestsPerRun) {
+      this.logger?.info(AI_MODULE, "Quota per-run habis — request dilewati.", {
+        reason:          "ai_skipped_quota_guard",
+        scope:           "per_run",
+        limit:           this.config.maxRequestsPerRun,
+        requestsThisRun: this.requestsThisRun,
+      });
       return { status: "skipped", reason: "ai_skipped_quota_guard", cacheHit: false };
     }
 
     if (await this.usage.isExhausted(this.config.maxRequestsPerDay)) {
+      this.logger?.info(AI_MODULE, "Quota harian habis — request dilewati.", {
+        reason: "ai_skipped_quota_guard",
+        scope:  "per_day",
+        limit:  this.config.maxRequestsPerDay,
+      });
       return { status: "skipped", reason: "ai_skipped_quota_guard", cacheHit: false };
     }
 
@@ -204,6 +227,11 @@ export class GeminiService {
     }
 
     if (images.length === 0) {
+      this.logger?.warn(AI_MODULE, "Tidak ada gambar terbaca — request dilewati.", {
+        reason:    "ai_skipped_no_readable_image",
+        requested: params.images.length,
+        readable:  images.length,
+      });
       return { status: "skipped", reason: "ai_skipped_no_readable_image", cacheHit: false };
     }
 
@@ -217,6 +245,11 @@ export class GeminiService {
     if (this.config.cacheEnabled) {
       const cached = this.registry.get(cacheKey);
       if (cached?.status === "success" && cached.extraction) {
+        this.logger?.info(AI_MODULE, "Cache hit — request tidak dikirim.", {
+          cacheKey,
+          latencyMs: cached.latencyMs ?? 0,
+          model:     cached.model,
+        });
         return {
           status:       "success",
           extraction:   cached.extraction,
@@ -240,6 +273,13 @@ export class GeminiService {
       this.requestsThisRun++;
       await this.usage.increment();
 
+      this.logger?.debug(AI_MODULE, "Mengirim request ke Gemini.", {
+        attempt,
+        model:    this.config.model,
+        images:   images.length,
+        cacheKey,
+      });
+
       try {
         const raw = await this.client.extract(
           {
@@ -261,6 +301,11 @@ export class GeminiService {
 
         if (!outcome.ok || !outcome.extraction) {
           // Respons tidak valid — retry sekali kalau boleh, lalu fallback.
+          this.logger?.warn(AI_MODULE, "Respons Gemini tidak valid.", {
+            attempt,
+            invalidFields: outcome.invalidFields,
+            violations:    outcome.violations,
+          });
           if (attempt <= this.config.maxRetries) {
             await this.backoff(attempt);
             continue;
@@ -289,6 +334,15 @@ export class GeminiService {
           outputTokens: raw.outputTokens,
         });
 
+        this.logger?.info(AI_MODULE, "Gemini berhasil.", {
+          attempt,
+          latencyMs,
+          model:        raw.model,
+          inputTokens:  raw.inputTokens,
+          outputTokens: raw.outputTokens,
+          invalidFields: outcome.invalidFields,
+        });
+
         return {
           status:       "success",
           extraction:   outcome.extraction,
@@ -305,6 +359,12 @@ export class GeminiService {
         const error = classifyError(err);
 
         if (error.retryable && attempt <= this.config.maxRetries) {
+          this.logger?.warn(AI_MODULE, "Request Gemini gagal — dicoba ulang.", {
+            attempt,
+            maxRetries: this.config.maxRetries,
+            errorCode:  error.category,
+            retryable:  error.retryable,
+          });
           await this.backoff(attempt, error.category);
           continue;
         }
@@ -312,6 +372,11 @@ export class GeminiService {
         this.consecutiveFailures++;
         if (this.consecutiveFailures >= this.config.circuitBreakerThreshold) {
           this.circuitOpen = true;
+          this.logger?.error(AI_MODULE, "Circuit breaker dibuka.", undefined, {
+            consecutiveFailures: this.consecutiveFailures,
+            threshold:          this.config.circuitBreakerThreshold,
+            errorCode:          error.category,
+          });
         }
 
         this.saveEntry({
@@ -319,6 +384,13 @@ export class GeminiService {
           latencyMs: Date.now() - startedAt,
           status: error.retryable ? "failed_retryable" : "failed_permanent",
           errorCode: error.category,
+        });
+
+        this.logger?.error(AI_MODULE, "Request Gemini gagal.", error, {
+          attempt,
+          errorCode:  error.category,
+          retryable:  error.retryable,
+          latencyMs:  Date.now() - startedAt,
         });
 
         return {
@@ -332,6 +404,11 @@ export class GeminiService {
         };
       }
     }
+
+    this.logger?.error(AI_MODULE, "Retry habis — request gagal.", undefined, {
+      attempts:   attempt,
+      maxRetries: this.config.maxRetries,
+    });
 
     return {
       status:       "failed",

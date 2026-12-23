@@ -23,7 +23,8 @@ import {
 import { GeminiService, GeminiUsageTracker } from "../src/ai/gemini-service.ts";
 import { classifyError, GeminiError } from "../src/ai/gemini-errors.ts";
 import { GEMINI_PROMPT_VERSION, GEMINI_SCHEMA_VERSION } from "../src/ai/gemini-types.ts";
-import type { GeminiClient } from "../src/ai/gemini-client.ts";
+import type { AiLogger } from "../src/ai/gemini-types.ts";
+import { GeminiClient } from "../src/ai/gemini-client.ts";
 import type { ExtractedJob } from "../src/extractor.ts";
 
 // ---------------------------------------------------------------------------
@@ -67,6 +68,46 @@ function makeExtracted(overrides: Partial<ExtractedJob> = {}): ExtractedJob {
 }
 
 const IMAGE_MIME = "image/jpeg";
+
+// ---------------------------------------------------------------------------
+// Stub logger — menangkap entri log terstruktur dari modul src/ai/
+// ---------------------------------------------------------------------------
+
+interface CapturedLog {
+  level:   string;
+  module:  string;
+  message: string;
+  meta?:   Record<string, unknown>;
+}
+
+function makeLoggerStub(): { entries: CapturedLog[]; logger: AiLogger } {
+  const entries: CapturedLog[] = [];
+  const push = (level: string) =>
+    (module: string, message: string, meta?: Record<string, unknown>) => {
+      entries.push({ level, module, message, meta });
+    };
+
+  return {
+    entries,
+    logger: {
+      debug: push("DEBUG"),
+      info:  push("INFO"),
+      warn:  push("WARN"),
+      error: (module: string, message: string, _err?: unknown, meta?: Record<string, unknown>) => {
+        entries.push({ level: "ERROR", module, message, meta });
+      },
+    },
+  };
+}
+
+/** Respons Gemini minimal yang lolos validasi (tanpa field bermasalah). */
+const VALID_GEMINI_RESPONSE = JSON.stringify({
+  schema_version:    "1.0",
+  extraction_status: "success",
+  fields:            {},
+  conflicts:         [],
+  warnings:          [],
+});
 
 // ---------------------------------------------------------------------------
 // Uji
@@ -744,6 +785,212 @@ async function run(): Promise<void> {
 
     assert.equal(outcome.status, "skipped");
     assert.equal(called, 0);
+  });
+
+  // ── Logging terstruktur di src/ai/ (TDD §24) ────────────────────────────
+
+  await test("log terstruktur: request, hasil sukses, dan token tercatat", async () => {
+    const { entries, logger } = makeLoggerStub();
+    const client = {
+      extract: async () => ({
+        text: VALID_GEMINI_RESPONSE, model: "gemini-test",
+        inputTokens: 120, outputTokens: 30,
+      }),
+    } as unknown as GeminiClient;
+
+    const service = new GeminiService(
+      {
+        enabled: true, mode: "shadow", model: "m", timeoutMs: 1000,
+        maxRetries: 0, retryBaseDelayMs: 1, maxRequestsPerRun: 10,
+        maxRequestsPerDay: 10, cacheEnabled: false, circuitBreakerThreshold: 5,
+      },
+      client,
+      new GeminiRegistry(path.join(tmpDir, "registry.json")),
+      new GeminiUsageTracker(path.join(tmpDir, "usage.json")),
+      logger
+    );
+
+    const outcome = await service.extract({
+      images: [{ filePath: imagePath, mimeType: IMAGE_MIME }],
+      telegramText: null, ocrText: null, combinedText: null,
+      initialExtraction: makeExtracted(),
+    });
+
+    assert.equal(outcome.status, "success");
+
+    const request = entries.find((e) => e.message.includes("Mengirim request"));
+    assert.ok(request, "event request harus tercatat");
+    assert.equal(request!.level, "DEBUG");
+    assert.equal(request!.module, "ai/gemini-service");
+
+    const success = entries.find((e) => e.message.includes("Gemini berhasil"));
+    assert.ok(success, "event sukses harus tercatat");
+    assert.equal(success!.level, "INFO");
+    assert.equal(success!.meta?.inputTokens, 120);
+    assert.equal(success!.meta?.outputTokens, 30);
+  });
+
+  await test("log terstruktur: kegagalan tercatat dengan kategori error", async () => {
+    const { entries, logger } = makeLoggerStub();
+    const client = {
+      extract: async () => {
+        throw new GeminiError("provider_unavailable", "service down", false);
+      },
+    } as unknown as GeminiClient;
+
+    const service = new GeminiService(
+      {
+        enabled: true, mode: "shadow", model: "m", timeoutMs: 1000,
+        maxRetries: 0, retryBaseDelayMs: 1, maxRequestsPerRun: 10,
+        maxRequestsPerDay: 10, cacheEnabled: false, circuitBreakerThreshold: 5,
+      },
+      client,
+      new GeminiRegistry(path.join(tmpDir, "registry.json")),
+      new GeminiUsageTracker(path.join(tmpDir, "usage.json")),
+      logger
+    );
+
+    const outcome = await service.extract({
+      images: [{ filePath: imagePath, mimeType: IMAGE_MIME }],
+      telegramText: null, ocrText: null, combinedText: null,
+      initialExtraction: makeExtracted(),
+    });
+
+    assert.equal(outcome.status, "failed");
+
+    const failure = entries.find((e) => e.level === "ERROR");
+    assert.ok(failure, "event error harus tercatat");
+    assert.equal(failure!.module, "ai/gemini-service");
+    assert.equal(failure!.meta?.errorCode, "provider_unavailable");
+  });
+
+  await test("log terstruktur: percobaan ulang dan circuit breaker tercatat", async () => {
+    const { entries, logger } = makeLoggerStub();
+    const client = {
+      extract: async () => {
+        throw new GeminiError("rate_limit", "429 too many requests", true);
+      },
+    } as unknown as GeminiClient;
+
+    const service = new GeminiService(
+      {
+        enabled: true, mode: "shadow", model: "m", timeoutMs: 1000,
+        maxRetries: 1, retryBaseDelayMs: 1, maxRequestsPerRun: 10,
+        maxRequestsPerDay: 10, cacheEnabled: false, circuitBreakerThreshold: 1,
+      },
+      client,
+      new GeminiRegistry(path.join(tmpDir, "registry.json")),
+      new GeminiUsageTracker(path.join(tmpDir, "usage.json")),
+      logger
+    );
+
+    const params = {
+      images: [{ filePath: imagePath, mimeType: IMAGE_MIME }],
+      telegramText: null, ocrText: null, combinedText: null,
+      initialExtraction: makeExtracted(),
+    };
+
+    await service.extract(params);
+    const breaker = entries.find((e) => e.message.includes("Circuit breaker dibuka"));
+    assert.ok(breaker, "event circuit breaker harus tercatat");
+    assert.equal(breaker!.level, "ERROR");
+  });
+
+  await test("log terstruktur: cache hit tercatat dan request tidak dikirim", async () => {
+    const { entries, logger } = makeLoggerStub();
+    let calls = 0;
+    const client = {
+      extract: async () => {
+        calls++;
+        return { text: VALID_GEMINI_RESPONSE, model: "gemini-test" };
+      },
+    } as unknown as GeminiClient;
+
+    const service = new GeminiService(
+      {
+        enabled: true, mode: "shadow", model: "m", timeoutMs: 1000,
+        maxRetries: 0, retryBaseDelayMs: 1, maxRequestsPerRun: 10,
+        maxRequestsPerDay: 10, cacheEnabled: true, circuitBreakerThreshold: 5,
+      },
+      client,
+      new GeminiRegistry(path.join(tmpDir, "registry-cache.json")),
+      new GeminiUsageTracker(path.join(tmpDir, "usage.json")),
+      logger
+    );
+
+    const params = {
+      images: [{ filePath: imagePath, mimeType: IMAGE_MIME }],
+      telegramText: null, ocrText: null, combinedText: null,
+      initialExtraction: makeExtracted(),
+    };
+
+    const first  = await service.extract(params);
+    const second = await service.extract(params);
+
+    assert.equal(first.status, "success");
+    assert.equal(second.status, "success");
+    assert.equal(second.cacheHit, true);
+    assert.equal(calls, 1);
+
+    const cacheHit = entries.find((e) => e.message.includes("Cache hit"));
+    assert.ok(cacheHit, "event cache hit harus tercatat");
+    assert.equal(cacheHit!.level, "INFO");
+  });
+
+  await test("tanpa logger, pipeline AI tetap berjalan", async () => {
+    const client = {
+      extract: async () => ({ text: VALID_GEMINI_RESPONSE, model: "gemini-test" }),
+    } as unknown as GeminiClient;
+
+    const service = new GeminiService(
+      {
+        enabled: true, mode: "shadow", model: "m", timeoutMs: 1000,
+        maxRetries: 0, retryBaseDelayMs: 1, maxRequestsPerRun: 10,
+        maxRequestsPerDay: 10, cacheEnabled: false, circuitBreakerThreshold: 5,
+      },
+      client,
+      new GeminiRegistry(path.join(tmpDir, "registry.json")),
+      new GeminiUsageTracker(path.join(tmpDir, "usage.json"))
+    );
+
+    const outcome = await service.extract({
+      images: [{ filePath: imagePath, mimeType: IMAGE_MIME }],
+      telegramText: null, ocrText: null, combinedText: null,
+      initialExtraction: makeExtracted(),
+    });
+
+    assert.equal(outcome.status, "success");
+  });
+
+  await test("log terstruktur: client mencatat request dan kegagalan provider", async () => {
+    const { entries, logger } = makeLoggerStub();
+    const client = new GeminiClient({ apiKey: "test-key", model: "gemini-test", timeoutMs: 1000 }, logger);
+
+    // Ganti SDK Google dengan stub supaya tidak ada panggilan network.
+    (client as unknown as { ai: unknown }).ai = {
+      models: {
+        generateContent: async () => {
+          throw new Error("503 service unavailable");
+        },
+      },
+    };
+
+    await assert.rejects(
+      () => client.extract(
+        { telegramText: null, ocrText: null, initialExtraction: makeExtracted() },
+        [{ base64: "ZmFrZQ==", mimeType: IMAGE_MIME }]
+      )
+    );
+
+    const sent = entries.find((e) => e.message.includes("Request Gemini dikirim"));
+    assert.ok(sent, "event request client harus tercatat");
+    assert.equal(sent!.module, "ai/gemini-client");
+    assert.equal(sent!.meta?.imageCount, 1);
+
+    const failed = entries.find((e) => e.message.includes("Permintaan Gemini gagal"));
+    assert.ok(failed, "event kegagalan client harus tercatat");
+    assert.equal(failed!.level, "WARN");
+    assert.equal(failed!.meta?.errorCode, "provider_unavailable");
   });
 
   await rm(tmpDir, { recursive: true, force: true });

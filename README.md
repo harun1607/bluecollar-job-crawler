@@ -62,6 +62,8 @@ Selama belum ada crawler yang terdaftar di `src/index.ts`, hasilnya masih kosong
 | Gemini tidak dipanggil | `GEMINI_ENABLED=false`, mode `disabled`, quality gate lolos, atau kuota harian habis | Cek `data/audit/gemini-audit.jsonl` (alasan routing tercatat) dan `data/gemini-usage.json` |
 | Semua media `ocrStatus="failed"` | Service PaddleOCR mati | Jalankan service OCR; crawl tetap jalan tanpa OCR |
 
+Untuk gejala lain (kuota Gemini habis, provider 503, session Telegram invalid, checkpoint rusak, registry cache rusak) ada langkah pemulihan lengkap di [docs/runbook-pemulihan-crawler.md](docs/runbook-pemulihan-crawler.md).
+
 ## Integrasi Gemini Vision (opsional)
 
 Gemini Vision dipakai sebagai **lapisan verifikasi kedua**: membaca gambar poster lowongan yang tidak terbaca sempurna oleh PaddleOCR. PaddleOCR, extractor, normalizer, dan validator yang ada **tetap dipakai** — Gemini tidak menggantikannya.
@@ -103,6 +105,8 @@ Kuota internal (`GEMINI_MAX_REQUESTS_PER_RUN`, `GEMINI_MAX_REQUESTS_PER_DAY`) ha
 | `data/audit/gemini-audit.jsonl` | jejak tiap request: alasan routing, hasil, conflict, latency, token, error |
 | `data/gemini-registry.json` | cache hasil Gemini (kunci: hash gambar + versi prompt/schema/model) |
 | `data/gemini-usage.json` | penghitung kuota harian |
+
+Event lapisan AI juga masuk ke log terstruktur crawler (`logs/crawler-<tanggal>.log`, module `ai/gemini-service` dan `ai/gemini-client`): request terkirim, cache hit, quota guard, percobaan ulang, circuit breaker, sukses (termasuk token usage), dan kegagalan. Pesan error yang dicatat sudah disanitasi sehingga API key tidak ikut tertulis.
 
 **Menjalankan mode shadow** (untuk mengukur peningkatan akurasi tanpa risiko):
 
@@ -154,6 +158,7 @@ data/sample/           contoh CSV (data fiktif)
 data/output/           hasil crawling, tidak di-commit
 data/dedupe-hashes.json  hash deduplikasi cross-run, tidak di-commit
 docs/                  PRD, SLS, kamus data, aturan crawling, development log
+docs/runbook-pemulihan-crawler.md  langkah diagnosis dan pemulihan saat crawl gagal
 ```
 
 ## Cara kerja tim

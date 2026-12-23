@@ -11,6 +11,10 @@ import { GEMINI_RESPONSE_SCHEMA } from "./gemini-schema.ts";
 import { SYSTEM_INSTRUCTION, buildUserPrompt } from "./gemini-prompt.ts";
 import type { UserPromptInput } from "./gemini-prompt.ts";
 import { GeminiError, classifyError } from "./gemini-errors.ts";
+import type { AiLogger } from "./gemini-types.ts";
+
+/** Module name untuk field `module` pada log terstruktur. */
+const AI_MODULE = "ai/gemini-client";
 
 export interface GeminiImageInput {
   /** Isi file gambar dalam base64 (tanpa prefix data URI). */
@@ -43,7 +47,11 @@ export interface GeminiClientOptions {
 export class GeminiClient {
   private readonly ai: GoogleGenAI;
 
-  constructor(private readonly options: GeminiClientOptions) {
+  constructor(
+    private readonly options: GeminiClientOptions,
+    /** Logger opsional — tanpa logger modul tetap berjalan (mis. unit test). */
+    private readonly logger?: AiLogger
+  ) {
     this.ai = new GoogleGenAI({ apiKey: options.apiKey });
   }
 
@@ -57,6 +65,12 @@ export class GeminiClient {
   ): Promise<GeminiRawResult> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.options.timeoutMs);
+
+    this.logger?.debug(AI_MODULE, "Request Gemini dikirim.", {
+      model:     this.options.model,
+      imageCount: images.length,
+      timeoutMs: this.options.timeoutMs,
+    });
 
     try {
       const response = await this.ai.models.generateContent({
@@ -124,7 +138,15 @@ export class GeminiClient {
         finishReason:   finishReason ?? undefined,
       };
     } catch (err) {
-      throw classifyError(err);
+      const error = classifyError(err);
+      // Pesan error sudah disanitasi oleh sanitizeMessage — aman untuk log.
+      this.logger?.warn(AI_MODULE, "Permintaan Gemini gagal.", {
+        errorCode:    error.category,
+        retryable:    error.retryable,
+        status:       error.status,
+        errorDetails: error.message,
+      });
+      throw error;
     } finally {
       clearTimeout(timer);
     }

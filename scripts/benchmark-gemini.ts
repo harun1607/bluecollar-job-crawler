@@ -53,7 +53,26 @@ function arg(name: string): string | undefined {
   return process.argv.includes(`--${name}`) ? "true" : undefined;
 }
 
-const LIMIT       = arg("limit") ? parseInt(arg("limit")!, 10) : Infinity;
+/**
+ * Jumlah item maksimum.
+ *
+ * Nilai harus berupa angka positif. `--limit 3` (tanpa tanda =) atau nilai
+ * tidak valid ditolak dengan pesan jelas — sebelumnya NaN membuat seluruh
+ * item terpotong diam-diam dan laporan terlihat "0 item diuji".
+ */
+function parseLimit(): number {
+  const raw = arg("limit");
+  if (raw === undefined) return Infinity;
+  const parsed = parseInt(raw, 10);
+  if (Number.isNaN(parsed) || parsed <= 0) {
+    throw new Error(
+      `Nilai --limit tidak valid: "${raw}". Gunakan --limit=3 (dengan tanda =).`
+    );
+  }
+  return parsed;
+}
+
+const LIMIT       = parseLimit();
 const NO_API      = arg("no-api") === "true";
 /** Offline = hanya pakai cache registry, tanpa panggilan API sama sekali. */
 const OFFLINE     = arg("offline") === "true";

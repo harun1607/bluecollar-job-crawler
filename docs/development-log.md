@@ -186,3 +186,40 @@ Tanggal: 2026-12-22/23. Status: selesai, belum di-commit (disimpan oleh penulis 
 - 4 checklist §24 yang tersisa; Phase 6 (scheduler, runbook, retensi audit, alert) belum mulai.
 - `extraction_ai_runs` (ADR-08) ditunda ke Phase 3 PostgreSQL = ranah mentor; `src/db/schema.sql` sengaja tidak disentuh.
 - `data/media/` belum di-gitignore -> file gambar hasil download muncul untracked (dibiarkan, jangan commit).
+
+---
+
+#### P9 — Logging terstruktur di `src/ai/`
+
+Tanggal: 2026-12-23. Status: selesai.
+
+**Masalah:** Modul AI (`src/ai/`) tidak memakai logger terstruktur milik crawler.
+ Kegagalan provider, retry, cache hit, dan quota guard hanya terlihat lewat
+ audit JSONL — tidak bisa dicari lewat `logs/crawler-*.log` seperti lapisan
+ crawler lain (TDD §24 masih `[ ]`).
+
+**Tindakan:**
+- Tambah antarmuka `AiLogger` di `src/ai/gemini-types.ts` (structural, bukan
+  class `Logger`) supaya `src/ai/` tidak terikat implementasi logger dan bisa
+  diuji dengan stub.
+- `src/ai/gemini-service.ts`: constructor menerima logger opsional. Event yang
+  dicatat — request terkirim, cache hit, quota guard (per-run/per-hari),
+  circuit breaker terbuka, respons tidak valid, percobaan ulang, sukses
+  (termasuk token usage), dan kegagalan (kategori error).
+- `src/ai/gemini-client.ts`: catat request yang dikirim dan kegagalan provider.
+  Pesan error yang masuk log sudah melewati `sanitizeMessage`, jadi API key
+  tidak ikut terbawa.
+- `src/index.ts`:(logger dari `createLogger` diteruskan ke client dan service.
+- `scripts/test-gemini-pipeline.ts`: 6 test baru (48 lulus total) — success,
+  failure, circuit breaker, cache hit, client, dan pipeline tanpa logger.
+
+**Verifikasi:** `npm run typecheck` OK; `npm run test:gemini` 48 lulus, 0 gagal;
+`git diff --check` bersih.
+
+**Catatan:** logger bersifat opsional — modul AI tetap bisa dipakai tanpa
+logger (dipakai benchmark dan unit test). Tidak ada perubahan skema database
+maupun perilaku pipeline: mode `shadow` dan `active` tidak berubah.
+
+**Belum dikerjakan:** runbook pemulihan, entri audit AI di
+`docs/data-dictionary.md`, scheduler (ADR-10), dan `extraction_ai_runs`
+(ADR-08) masih kosong.
