@@ -721,15 +721,41 @@ Lakukan setelah task crawler dan CMS yang menjadi dependensi selesai.
 
 ## 11. Log progres pengerjaan
 
-Gunakan tabel ini setiap kali menyelesaikan satu task.
+Gunakan tabel ini setiap kali menyelesaikan satu task. **Ringkasan harian yang
+dirangkum ulang tiap hari disimpan di folder lokal `Catatan-Kerja/`** (folder
+pekerjaan, tidak masuk repo) — tabel di bawah berisi riwayatnya.
 
   -------------------------------------------------------------------------------------
   Tanggal      Task         Status      File/fitur yang   Bukti       Catatan/blocker
                                         berubah           pengujian   
   ------------ ------------ ----------- ----------------- ----------- -----------------
-  YYYY-MM-DD   Contoh:      IN PROGRESS `src/index.ts`,   Menunggu    \-
-               Integrasi                `src/db.ts`       uji lokal   
-               PostgreSQL                                             
+  2026-12-23   Gemini Vision fase 1-5   DONE          `src/ai/`,      `npm run       Sesuai TDD §24; mode
+               (quality gate, shadow,                           test:gemini`  default `shadow`
+               cache, quota, breaker)                          48 lulus
+
+  2026-12-23   Logging terstruktur      DONE          `src/ai/`,      `npm run       6 test baru
+               di `src/ai/`                                `src/logger.ts` test:gemini`
+
+  2026-12-23   Test lock proses         DONE          `src/crawler-   `npm run       Dipisah dari
+                                                            lock.ts`       test:lock`    orchestrator
+
+  2026-12-23   Runbook pemulihan        DONE          `Catatan-Kerja/runbook-  Dijaga agar     11 skenario
+               + kamus data jejak AI                    pemulihan-      sesuai kode    kegagalan
+
+  2026-12-23   Usulan ADR-08/ADR-10     BLOCKED       `Catatan-Kerja/usulan-   Reviewed mentor Butuh
+                                                            keputusan-*.md`  (nanti)    keputusan host
+
+  2026-12-24   Run kecil mode `active`  DONE          `data/output-     `npm run       3 panggilan
+               + review manual                        test/active-run/  crawl`        API nyata; 6
+                                                            active-live/`    `preflight`   accepted, 3 review
+                                                                                      0 gagal
+
+  2026-12-24   Benchmark 12 item        DONE          `data/            `npm run       Shadow guarantee
+               (panggilan API nyata)                   benchmark-live-   benchmark:    LOLOS; 12 item,
+                                                            2026-12-24/`     gemini`       12 panggilan API
+
+  2026-12-24   Catatan kerja dipisah    DONE          `Catatan-Kerja/`  `git diff`    `docs/` kembali ke
+               ke folder `Catatan-Kerja/`                                  cek link      isi mentor, byte-identik
 
   -------------------------------------------------------------------------------------
 
@@ -738,6 +764,12 @@ Gunakan tabel ini setiap kali menyelesaikan satu task.
 Status berikut adalah **baseline dari pemeriksaan repository crawler
 sebelumnya**, bukan hasil pemeriksaan ulang seluruh file pada saat
 dokumen ini dibuat. Perbarui setelah melakukan verifikasi lokal.
+
+> **Status terkini tidak disimpan di sini.** Ringkasan harian yang ditulis
+> ulang setiap hari disimpan di folder lokal `Catatan-Kerja/` (tidak masuk
+> repo) — termasuk apa yang selesai, apa yang tertunda, dan apa yang
+> menunggu keputusan mentor. Tabel di bawah tetap dipakai sebagai acuan urutan
+> task.
 
   -----------------------------------------------------------------------
   Task                    Baseline                Tindak lanjut

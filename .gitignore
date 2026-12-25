@@ -11,9 +11,12 @@ data/output-test/
 channels.json
 data/checkpoint.json
 data/checkpoint-test.json
+data/checkpoint-test-*.json
 data/dedupe-hashes.json
+data/dedupe-hashes-test*.json
 data/media-registry.json
 data/gemini-registry.json
+data/gemini-registry-test*.json
 data/gemini-usage.json
 data/audit/
 channels.example.json
@@ -27,8 +30,12 @@ scripts/*
 !scripts/benchmark-dataset.ts
 !scripts/preflight.ts
 data/benchmark/
+data/benchmark-live-*/
 .env.test
 ocr-service/.venv/
 __pycache__/
-#Docs-Prep-Repair
 CLAUDE.md
+Catatan-Kerja
+Docs-Prep-CMS
+Docs-Prep-Repair
+Master-file-cms-and-crawler

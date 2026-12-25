@@ -122,15 +122,20 @@ const DEADLINE_REGEX =
 export function extractJobInfo(text: string): ExtractedJob {
   const normalized = normalizeText(text);
 
+  // Nama perusahaan dihitung lebih dulu: judul kandidat yang identik dengan
+  // nama perusahaan berarti ekstraktor capturing brand, bukan posisi.
+  const companyName = extractCompanyName(normalized);
+  const jobTitle    = extractJobTitle(normalized, companyName);
+
   return {
-    jobTitle:            extractJobTitle(normalized),
-    companyName:         extractCompanyName(normalized),
+    jobTitle,
+    companyName,
     category:            extractCategory(normalized),
     employmentType:      extractEmploymentType(normalized),
     locationCity:        extractLocationCity(normalized),
     locationProvince:    extractLocationProvince(normalized),
     ...extractSalary(normalized),
-    requirements:        extractRequirements(normalized),
+    requirements:        extractRequirements(normalized, jobTitle),
     applyContact:        extractApplyContact(normalized),
     applicationDeadline: extractDeadline(normalized),
   };
@@ -261,7 +266,12 @@ function isNonTitleLine(line: string): boolean {
   );
 }
 
-function matchTitleByLine(lines: string[], regex: RegExp, maxWords = 8): string | null {
+function matchTitleByLine(
+  lines: string[],
+  regex: RegExp,
+  maxWords = 8,
+  companyName: string | null = null
+): string | null {
   for (const line of lines) {
     const match = stripLeadingMarkers(line).match(regex);
     if (!match) continue;
@@ -272,21 +282,27 @@ function matchTitleByLine(lines: string[], regex: RegExp, maxWords = 8): string 
 
     const candidate = cleanTitle(raw);
     if (candidate.split(/\s+/).length > maxWords) continue;
-    if (isTitleValid(candidate) && !isTitleBlacklisted(candidate)) {
+
+    // Kata penghubung yang muncul setelah pembersihan juga berarti potongan
+    // kalimat, bukan judul: "Dibutuhkan segera untuk" -> "Untuk".
+    const cleanedFirstWord = normToken(candidate.split(/\s+/)[0] ?? "");
+    if (TITLE_LEADING_CONNECTORS.has(cleanedFirstWord)) continue;
+
+    if (isAcceptableJobTitle(candidate, raw, companyName)) {
       return candidate;
     }
   }
   return null;
 }
 
-function extractJobTitle(text: string): string | null {
+function extractJobTitle(text: string, companyName: string | null = null): string | null {
   const lines = text.split("\n").map((l) => l.trim()).filter((l) => l.length > 0);
 
   // Jalur 1 dan 2: label eksplisit per baris, anchor ke awal baris.
-  const byLabel = matchTitleByLine(lines, LABEL_LINE_REGEX);
+  const byLabel = matchTitleByLine(lines, LABEL_LINE_REGEX, 8, companyName);
   if (byLabel) return byLabel;
 
-  const byOpening = matchTitleByLine(lines, OPENING_LINE_REGEX);
+  const byOpening = matchTitleByLine(lines, OPENING_LINE_REGEX, 8, companyName);
   if (byOpening) return byOpening;
 
   // Jalur 3: scan baris.
@@ -309,25 +325,43 @@ function extractJobTitle(text: string): string | null {
     // Baris list: "- Tukang Las" atau "• Driver"
     const listMatch = line.match(/^[\-•*]\s+(.+)/);
     if (listMatch) {
-      const candidate = cleanTitle(listMatch[1].split(/[,;|(]/)[0]);
+      const raw = listMatch[1].split(/[,;|(]/)[0];
+      const candidate = cleanTitle(raw);
       const wordCount = candidate.split(/\s+/).length;
-      if (isTitleValid(candidate) && wordCount <= 4 && !isTitleBlacklisted(candidate)) {
+      if (
+        wordCount <= 4 &&
+        isAcceptableJobTitle(candidate, raw, companyName)
+      ) {
         return candidate;
       }
+    }
+
+    // Baris pendek yang memuat kata jabatan: kandidat posisi yang sah.
+    // Contoh: "🟡 Ahli Gizi", "💼 MARKETING / SALES", "🛵 Sales Motoris (...)".
+    const positionCandidate = cleanTitle(
+      marked.replace(POSITION_LABEL_PREFIX_REGEX, "")
+    );
+    if (
+      positionCandidate.split(/\s+/).length <= 4 &&
+      JOB_WORD_REGEX.test(positionCandidate) &&
+      isAcceptableJobTitle(positionCandidate, positionCandidate, companyName)
+    ) {
+      return positionCandidate;
     }
 
     for (const [category, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
       if (category === "lainnya") continue;
       for (const kw of keywords) {
-        if (lineLower.startsWith(kw) || hasKeyword(lineLower, kw)) {
-          const stripped = stripTitlePrefix(line);
-          const candidate = cleanTitle(stripped.split(/[,;|(]/)[0]);
+        // hasKeyword menghormati batas kata. startsWith tidak boleh dipakai:
+        // "lash - nail -brow" ikut cocok dengan kata "las" (konstruksi).
+        if (hasKeyword(lineLower, kw)) {
+          const raw = stripTitlePrefix(marked).split(/[,;|(]/)[0];
+          const candidate = cleanTitle(raw);
           const wordCount = candidate.split(/\s+/).length;
           if (
-            isTitleValid(candidate) &&
             wordCount <= 5 &&
             candidate.length <= 60 &&
-            !isTitleBlacklisted(candidate)
+            isAcceptableJobTitle(candidate, raw, companyName)
           ) {
             return candidate;
           }
@@ -338,10 +372,67 @@ function extractJobTitle(text: string): string | null {
 
   // Jalur 4 (fallback): "Hiring: Judul", "We're hiring - Judul", "Open rekrutmen - Judul".
   // Sengaja paling akhir: teks setelah tanda pisah sering berupa nama brand, bukan judul.
-  const byHiring = matchTitleByLine(lines, HIRING_LINE_REGEX, 5);
+  const byHiring = matchTitleByLine(lines, HIRING_LINE_REGEX, 5, companyName);
   if (byHiring) return byHiring;
 
-  return matchTitleByLine(lines, OPEN_RECRUIT_LINE_REGEX, 5);
+  return matchTitleByLine(lines, OPEN_RECRUIT_LINE_REGEX, 5, companyName);
+}
+
+/**
+ * Kata jabatan: baris yang memuatnya adalah judul posisi, bukan nama usaha.
+ * Dipakai juga untuk menilai apakah kandidat judul benar-benar posisi.
+ */
+const JOB_WORD_REGEX =
+  /\b(?:staff|staf|admin|operator|manager|supervisor|officer|crew|helper|asisten|tenaga|petugas|kasir|sales|marketing|engineer|teknisi|driver|kurir|therapist|terapis|chef|cook|barista|waiter|waitress|koki|security|satpam|cleaning|service|host|designer|programmer|akuntan|apoteker|ahli|creator|content|purchasing)\b/i;
+
+/** Label posisi di awal baris, dibuang sebelum kandidat judul dinilai. */
+const POSITION_LABEL_PREFIX_REGEX =
+  /^(?:posisi|jabatan|lowongan|job\s*desc|jobdesc)\s*[:\-]\s*/i;
+
+/**
+ * Kata yang menandai akhir frasa jenis usaha. Kalau kandidat judul berakhir
+ * dengan kata ini dan tidak memuat kata jabatan, itu nama brand, bukan posisi
+ * (contoh: "Pramusaji Cafe").
+ */
+const BUSINESS_TYPE_TRAILING_REGEX =
+  /\b(?:cafe|café|coffee\s*shop|resto|restaurant|restoran|toko|shop|store|minimarket|supermarket|laundry|hotel|hostel|klinik|clinic|apotek|barbershop|barber|salon|spa|bank|printing|bakery|kafe)\s*$/i;
+
+/** Normalisasi nilai untuk perbandingan isi (tanpa tanda baca, huruf kecil). */
+function normalizeForCompare(value: string | null | undefined): string {
+  if (!value) return "";
+  return value
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Kandidat judul hanya dipakai kalau benar-benar menunjukkan posisi.
+ *
+ * - 4 kata atau lebih tanpa kata jabatan = frasa brand, bukan posisi.
+ * - Berakhiran kata jenis usaha dan tanpa kata jabatan = nama brand.
+ * - Identik dengan company_name = nama perusahaan, bukan posisi.
+ */
+function isAcceptableJobTitle(
+  candidate: string,
+  rawCandidate: string,
+  companyName: string | null
+): boolean {
+  if (!isTitleValid(candidate)) return false;
+  if (isTitleBlacklisted(candidate)) return false;
+
+  const wordCount = candidate.split(/\s+/).filter((w) => w.length > 0).length;
+  const hasJobWord = JOB_WORD_REGEX.test(candidate) || JOB_WORD_REGEX.test(rawCandidate);
+
+  if (wordCount >= 4 && !hasJobWord) return false;
+  if (!hasJobWord && BUSINESS_TYPE_TRAILING_REGEX.test(candidate)) return false;
+
+  if (companyName) {
+    if (normalizeForCompare(candidate) === normalizeForCompare(companyName)) return false;
+  }
+
+  return true;
 }
 
 function isTitleValid(title: string | null): boolean {
@@ -419,10 +510,6 @@ const COMPANY_NAME_REJECT = new Set([
 /** "Ayam Bondon membuka lowongan...", "Bika Ambon Sunda Rasa kini membuka...", "Nosh Nosh is opening soon" */
 const COMPANY_OPENING_REGEX =
   /^([\p{L}\p{N}][\p{L}\p{N}&.'’-]*(?:\s+[\p{L}\p{N}&.'’()-]+){0,4}?)\s*,?\s+(?:(?:kini|sedang|akan|juga)\s+)*(?:membuka|membutuhkan|mencari|mengadakan|is\s+opening|is\s+hiring)\b/iu;
-
-/** Kata jabatan: baris yang memuatnya adalah judul posisi, bukan nama usaha. */
-const JOB_WORD_REGEX =
-  /\b(?:staff|staf|admin|operator|manager|supervisor|officer|crew|helper|asisten|tenaga|petugas|kasir|sales|marketing|engineer|teknisi|driver|kurir|therapist|terapis|chef|cook|barista|waiter|waitress|koki|security|satpam|cleaning|service|host|designer|programmer|akuntan|apoteker)\b/i;
 
 function hasCategoryKeyword(lower: string): boolean {
   for (const [category, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
@@ -941,10 +1028,19 @@ function extractLocationCity(text: string): string | null {
     if (hasKeyword(lower, alias)) return canonical;
   }
 
-  // Jalur 3: nama kota kanonikal (spesifik -> umum)
+  // Jalur 3: nama kota kanonikal — pilih yang paling awal muncul di teks,
+  // bukan yang pertama di daftar. Poster yang menyebut dua kota (mis.
+  // "Jakarta Timur" lalu "Jakarta Pusat") harus memakai kota pertama.
+  let earliestCity: { index: number; canonical: string } | null = null;
   for (const entry of CANONICAL_CITIES) {
-    if (hasKeyword(lower, entry.name)) return entry.canonical;
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${entry.name}(?![\\p{L}\\p{N}])`, "iu");
+    const match = re.exec(lower);
+    if (!match) continue;
+    if (!earliestCity || match.index < earliestCity.index) {
+      earliestCity = { index: match.index, canonical: entry.canonical };
+    }
   }
+  if (earliestCity) return earliestCity.canonical;
 
   return null;
 }
@@ -1032,7 +1128,145 @@ function parseSalaryNumbers(text: string): number[] {
 // Requirements
 // ---------------------------------------------------------------------------
 
-function extractRequirements(text: string): string | null {
+/**
+ * Label atribut pada flyer dua kolom: baris label diikuti baris nilainya.
+ * Nilainya digabung jadi "Label: nilai" supaya tidak diratakan.
+ */
+const REQUIREMENT_LABEL_LINES = new Set([
+  "usia", "umur", "pendidikan", "pengalaman", "jenis kelamin", "gender",
+  "domisili", "bahasa", "sertifikat", "skill", "status", "tipe kerja",
+  "shift", "keterangan", "jadwal", "durasi", "gaji", "benefit", "fasilitas",
+  "tugas", "tanggung jawab", "dokumen", "berkas", "foto",
+]);
+
+/**
+ * Label yang isinya data penempatan/alamat, bukan syarat kerja.
+ * Isi di bawah label ini dibuang; lokasi sudah punya field sendiri.
+ */
+const REQUIREMENT_ADDRESS_LINES = new Set([
+  "penempatan", "lokasi", "alamat", "wilayah", "area",
+]);
+
+/** Baris generik dari flyer dua kolom — bukan syarat. */
+const REQUIREMENT_NOISE_LINES = new Set([
+  "umum", "program", "onsite", "tidak ada", "n/a", "na", "info", "catatan",
+  "aplikasi", "berlaku", "terbuka untuk", "pria & wanita", "pria dan wanita",
+  "magang", "internship", "apprenticeship", "berada pada provinsi",
+]);
+
+/** Nama posisi satu kata — daftar posisi, bukan syarat. */
+const REQUIREMENT_POSITION_WORDS = new Set([
+  "staff", "staf", "admin", "operator", "supervisor", "manager", "officer",
+  "crew", "helper", "cook", "koki", "barista", "waiter", "waitress", "chef",
+  "bar", "service", "kasir", "driver", "sopir", "kurir", "satpam", "security",
+  "cleaning", "host", "marketing", "sales", "spg", "spb", "therapist",
+  "terapis", "technician", "teknisi", "crew outlet",
+]);
+
+/** Header seksi di dalam requirements yang isinya bukan daftar syarat. */
+const REQUIREMENT_SECTION_HEADER_REGEX =
+  /^(?:kualifikasi|persyar\w*|syarat|requirements?|ketentuan|tugas\s+utama|tanggung\s+jawab|jobdesc|job\s+desc|deskripsi|keuntungan|daftar\s+sekarang|kirim\s+(?:cv|lamaran)|pendaftaran|cara\s+mendaftarkan|media\s+sosial|link|website|hubungi|kontak)\b/i;
+
+/** Normalisasi baris untuk perbandingan: huruf kecil, tanpa tanda baca tepi. */
+function normalizeRequirementKey(line: string): string {
+  return line
+    .toLowerCase()
+    .replace(/^[\s(\[{"']+/, "")
+    .replace(/[\s)\]}"'.,:;]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Baris berisi satu token kapital tanpa makna ("PENEMPATAN", "8", "B"). */
+function isNoiseToken(line: string): boolean {
+  const trimmed = line.trim();
+  if (trimmed.length === 0 || trimmed.length > 12) return false;
+  return /^[A-Z0-9()[\]/.\-]+$/.test(trimmed);
+}
+
+/** Baris berisi tautan, bukan syarat. */
+function isUrlLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (/^https?:\/\//i.test(trimmed)) return true;
+  return /^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}\/\S+$/i.test(trimmed);
+}
+
+function isRequirementNoise(line: string, jobTitle: string | null): boolean {
+  const key = normalizeRequirementKey(line);
+  if (key === "") return true;
+  if (REQUIREMENT_NOISE_LINES.has(key)) return true;
+  if (isNoiseToken(line)) return true;
+  if (isUrlLine(line)) return true;
+  if (key.split(" ").length === 1 && REQUIREMENT_POSITION_WORDS.has(key)) return true;
+  if (jobTitle && key === normalizeRequirementKey(jobTitle)) return true;
+  return false;
+}
+
+/**
+ * Susun daftar syarat dari isi seksi.
+ *
+ * Flyer dua kolom memecah pasangan label:nilai menjadi dua baris ("Usia" /
+ * "17 - 60 tahun"). Pasangan itu digabung jadi "Usia: 17 - 60 tahun".
+ */
+function buildRequirementEntries(
+  lines: string[],
+  jobTitle: string | null
+): string[] {
+  const entries: string[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (line === "") continue;
+
+    const key = normalizeRequirementKey(line);
+
+    // Label alamat: isi di bawahnya bukan syarat, jadi dilewati.
+    if (REQUIREMENT_ADDRESS_LINES.has(key)) {
+      let skipped = 0;
+      while (i + 1 < lines.length && skipped < 3) {
+        const nextKey = normalizeRequirementKey(lines[i + 1]);
+        if (
+          REQUIREMENT_ADDRESS_LINES.has(nextKey) ||
+          REQUIREMENT_LABEL_LINES.has(nextKey) ||
+          REQUIREMENT_SECTION_HEADER_REGEX.test(lines[i + 1])
+        ) break;
+        i++;
+        skipped++;
+      }
+      continue;
+    }
+
+    // Label atribut: gabung dengan baris nilai berikutnya.
+    if (REQUIREMENT_LABEL_LINES.has(key) && i + 1 < lines.length) {
+      const value = lines[i + 1].trim();
+      const valueKey = normalizeRequirementKey(value);
+      const usable =
+        value !== "" &&
+        !REQUIREMENT_NOISE_LINES.has(valueKey) &&
+        !isNoiseToken(value) &&
+        !isUrlLine(value) &&
+        !REQUIREMENT_ADDRESS_LINES.has(valueKey) &&
+        !REQUIREMENT_LABEL_LINES.has(valueKey) &&
+        !REQUIREMENT_SECTION_HEADER_REGEX.test(value);
+
+      if (usable) {
+        entries.push(`${line.replace(/[:;]+$/, "")}: ${value}`);
+        i++;
+      }
+      continue;
+    }
+
+    // Baris lain: dibuang kalau noise.
+    if (isRequirementNoise(line, jobTitle)) continue;
+    if (REQUIREMENT_SECTION_HEADER_REGEX.test(line)) continue;
+
+    entries.push(line.replace(/[,;]+$/, "").trim());
+  }
+
+  return entries;
+}
+
+function extractRequirements(text: string, jobTitle: string | null = null): string | null {
   const requirementSection = text.match(
     /(?:kualifikasi|persyaratan|requirements?|syarat|ketentuan)\s*[:\-]?\s*([\s\S]{10,500}?)(?:\n\n|$)/i
   );
@@ -1042,10 +1276,11 @@ function extractRequirements(text: string): string | null {
   const lines = requirementSection[1].trim()
     .split("\n")
     .map((l) => l.replace(/^[\s*•\-–]+/, "").trim())
-    .filter((l) => l.length > 0)
-    .slice(0, 10);
+    .filter((l) => l.length > 0);
 
-  return lines.join("; ").slice(0, 500) || null;
+  const entries = buildRequirementEntries(lines, jobTitle).slice(0, 10);
+
+  return entries.join("; ").slice(0, 500) || null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1070,9 +1305,13 @@ function extractApplyContact(text: string): string | null {
   if (shortUrlMatch) return shortUrlMatch[0].trim();
 
   const bareShortUrlMatch = text.match(
-    /(?:^|\s)(?:bit\.ly|s\.id|tinyurl\.com|rb\.gy)\/[^\s<>"')\]]+/i
+    /(?:^|\s)((?:bit\.ly|s\.id|tinyurl\.com|rb\.gy|shorturl\.at)\/[^\s<>"')\]]+)/i
   );
-  if (bareShortUrlMatch) return bareShortUrlMatch[0].trim();
+  if (bareShortUrlMatch) {
+    // Short URL tanpa skema tidak dikenali validator sebagai kontak —
+    // normalkan ke https:// (P1-3).
+    return "https://" + bareShortUrlMatch[1].trim().replace(/[.,;:]+$/, "");
+  }
 
   // 4. Nomor telepon dengan label
   const contactLabelRegex =

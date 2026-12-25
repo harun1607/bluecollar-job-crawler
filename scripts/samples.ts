@@ -9,6 +9,7 @@
  */
 
 import type { Category, EmploymentType } from "../src/job-posting.ts";
+import { RAW_20261224 } from "./fixtures/raw-2026-12-24.ts";
 
 export interface Sample {
   id:   number;
@@ -1176,8 +1177,7 @@ Hubungi: 0822-1234-5678`.trim(),
   },
 
   // ── Sampel 51-52: kasus nyata dari Bug #1a/#1b (post 120183, 120184) ─────
-  {
-    id: 51,
+  {    id: 51,
     text: "WE ARE HIRING — Purchasing Interior\n\nCasa Welle Interior Design membuka kesempatan untuk bergabung sebagai Purchasing Interior di area Gading Serpong. Cocok buat kamu yang teliti, komunikatif, dan paham material interior maupun sipil.\n\nKualifikasi:\n* Lulusan SMK atau S1 Desain Interior, Arsitektur, DPIB, atau jurusan terkait\n* Mampu membaca gambar kerja serta memahami material interior\n* Memahami gambar AutoCAD dan model 3D SketchUp\n* Memahami alur pembelian material interior dan sipil\n* Menguasai Excel atau Google Sheets\n* Teliti dan komunikatif\n\nTugas Utama:\n* Menghitung volume pekerjaan dan menyusun RAB\n* Membandingkan penawaran supplier dan memantau proses pembelian\n\nKirimkan CV terbaikmu ke wa.me/6285111236522. Jangan lupa tag atau share ke temanmu yang sesuai dengan posisi ini!\n\n--- [OCR] ---\n\nWE ARE\nG\nCASA WELLE\n-INTERIOR DESIGN\nHIRING\nPurchasing Interior\nLokasi: Area Gading Serpong\nKUALIFIKASI\nLulusan SMK atau S1 Desain Interior,\nArsitektur, DPiB, atau jurusan terkait\nBisa membaca gambar kerja dan\nmemahami material interior\nMemahami gambar AutoCAD dan\nmodel 3D SketchUp\nMemahami proses pembelian\nmaterial interior dan sipil\nMampu menggunakan Excel atau\nGoogle Sheets\nTeliti dan komunikatif\nTUGAS UTAMA\nHitung volume pekerjaan dan susun RAB\nBandingkan penawaran supplier dan\npantau pembelian\nKirim CV ke\n+62 851-1123-6522",
     expected: {
       jobTitle: "Purchasing Interior",
@@ -1200,6 +1200,112 @@ Hubungi: 0822-1234-5678`.trim(),
       hasCompany: true,
       hasSalary: false,
       hasContact: true,
+    },
+  },
+
+  // ── Sampel 53-57: kasus nyata run 24 Des 2026 (post 14024, 3445, 3446,
+  //    3448, 14025). Teks 14024/3445/3446 diambil verbatim dari
+  //    data/output/jobs-20261224.csv (lihat fixtures/raw-2026-12-24.ts).
+  //    Post 3448 dan 14025 diambil dari logs/crawler-2026-12-24.log (entri
+  //    "Masuk review."); pada 3448 baris apply contact disusun ulang dari
+  //    alasan validator pada log ("apply_contact format tidak dikenali:
+  //    bit.ly/WalkInInterviewZAP").
+  {
+    id: 53,
+    text: RAW_20261224["14024"],
+    expected: {
+      // Poster menyebut tiga posisi (Cook Helper / Bar / Service); satu baris
+      // CSV = satu posisi, jadi posisi pertama yang dipakai.
+      jobTitle:       "Cook Helper",
+      category:       "fnb",
+      locationCity:   "Gading Serpong",
+      employmentType: null,
+      hasCompany:     true,
+      hasSalary:      false,
+      hasContact:     true,
+    },
+  },
+  {
+    id: 54,
+    text: RAW_20261224["3445"],
+    expected: {
+      // "Posisi: Pramusaji Cafe" — yang tertulis adalah nama brand, bukan
+      // posisi. Tidak ada posisi lowongan di pesan ini.
+      jobTitle:       null,
+      category:       "fnb",
+      locationCity:   "Jakarta Barat",
+      employmentType: null,
+      hasCompany:     false,
+      hasSalary:      false,
+      hasContact:     true,
+    },
+  },
+  {
+    id: 55,
+    text: RAW_20261224["3446"],
+    expected: {
+      jobTitle:       "Apprenticeship",
+      category:       "retail",
+      locationCity:   "Jakarta Selatan",
+      employmentType: null,
+      hasCompany:     true,
+      hasSalary:      true,
+      hasContact:     true,
+    },
+  },
+  {
+    id: 56,
+    text: `🚨 WALK IN INTERVIEW ZAP GROUP! 🚨
+
+Kesempatan bergabung bersama ZAP Group! Saat ini tersedia posisi:
+
+✨ Facial Therapist
+✨ Perawat
+
+📍 Jakarta Timur
+ZAP Clinic Travoy Hub
+
+📍 Jakarta Pusat
+ZAP Clinic Grand Indonesia
+
+🗓️ Rabu, 16 Desember 2026
+⏰ 10.00 WIB – selesai
+👔 Dresscode: Professional Look
+
+Silakan isi form bit.ly/WalkInInterviewZAP`,
+    expected: {
+      jobTitle:       "Facial Therapist",
+      category:       null,
+      locationCity:   "Jakarta Timur",
+      employmentType: null,
+      hasCompany:     false,
+      hasSalary:      false,
+      hasContact:     true,
+    },
+  },
+  {
+    id: 57,
+    text: `📢 DIBUTUHKAN SEGERA – PART TIME ADMIN LIVE
+
+Dibuka lowongan kerja untuk posisi:
+
+📌 Posisi: Part Time Admin Live
+📍 Penempatan: Alam Sutera, Tangerang Selatan
+
+⏰ Jam Kerja: 15.00–21.00 WIB
+📅 Hari Kerja: 4 hari dalam seminggu
+
+📩 Kirim CV ke: laurenaprilliawork@gmail.com
+Subject: Lamaran Part Time`,
+    expected: {
+      jobTitle:       "Admin Live",
+      // "Admin Live" tidak masuk kategori mana pun pada daftar keyword.
+      category:       null,
+      locationCity:   "Tangerang Selatan",
+      employmentType: "part_time",
+      hasCompany:     false,
+      hasSalary:      false,
+      hasContact:     true,
     },
   },
 ];

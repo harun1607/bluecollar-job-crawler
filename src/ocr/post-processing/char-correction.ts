@@ -39,3 +39,30 @@ export function correctNumericLine(line: string): string {
 export function correctNumericText(text: string): string {
   return text.split("\n").map(correctNumericLine).join("\n");
 }
+
+// ---------------------------------------------------------------------------
+// Koreksi salah ketik kata umum
+// ---------------------------------------------------------------------------
+
+/**
+ * Kata yang hampir pasti salah ketik dan tidak lazim dipakai sebagai nama
+ * dalam konteks lowongan. "Maku bekerja dalam tim" jelas maksudnya "Mampu".
+ *
+ * Batas: koreksi hanya untuk kata utuh (batas kata), bukan bagian kata lain.
+ */
+const COMMON_WORD_FIXES: Record<string, string> = {
+  maku: "mampu",
+};
+
+export function correctCommonWordLine(line: string): string {
+  return line.replace(/\b(maku)\b/gi, (match) => {
+    const fixed = COMMON_WORD_FIXES["maku".toLowerCase()];
+    if (!fixed) return match;
+    // Pertahankan kapitalisasi awal kata ("Maku" -> "Mampu").
+    return /^[A-Z]/.test(match) ? fixed[0].toUpperCase() + fixed.slice(1) : fixed;
+  });
+}
+
+export function correctCommonWords(text: string): string {
+  return text.split("\n").map(correctCommonWordLine).join("\n");
+}

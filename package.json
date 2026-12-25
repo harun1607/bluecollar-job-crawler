@@ -8,12 +8,17 @@
   },
   "scripts": {
     "crawl": "tsx src/index.ts",
+    "ocr:start": "cd ocr-service && .venv\\Scripts\\python.exe -m uvicorn main:app --port 8001",
+    "ocr:health": "node -e \"fetch('http://127.0.0.1:8001/health').then(r=>r.text()).then(t=>console.log(t)).catch(e=>console.error('OCR tidak jalan:',e.message))\"",
     "preflight": "npx tsx scripts/preflight.ts",
     "typecheck": "tsc --noEmit",
     "generate-session": "tsx src/session-generator.ts",
     "validate": "npx tsx scripts/validate-extractor.ts",
+    "test": "npm run test:gemini && npm run test:lock && npm run test:extraction && npm run test:post-processing",
     "test:gemini": "npx tsx scripts/test-gemini-pipeline.ts",
     "test:lock": "npx tsx scripts/test-crawler-lock.ts",
+    "test:extraction": "npx tsx scripts/test-extraction-rules.ts",
+    "test:post-processing": "npx tsx scripts/test-post-processing.ts",
     "benchmark:gemini": "npx tsx scripts/benchmark-gemini.ts",
     "probe:gemini": "npx tsx scripts/probe-gemini.ts"
   },

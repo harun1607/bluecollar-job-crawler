@@ -79,6 +79,12 @@ export function validateJob(
     reasons.push("category tidak dapat ditentukan.");
   }
 
+  // Judul yang identik dengan nama perusahaan berarti ekstraktor menangkap
+  // brand, bukan posisi. Posting seperti ini wajib dikurasi manual.
+  if (job.jobTitle && job.companyName && isSameText(job.jobTitle, job.companyName)) {
+    reasons.push("job_title identik dengan company_name — kemungkinan bukan nama posisi.");
+  }
+
   // ── 3. Cek format field opsional yang sudah terisi ───────────────────────
   if (job.salaryMin !== null && job.salaryMax !== null) {
     if (job.salaryMin > job.salaryMax) {
@@ -172,6 +178,18 @@ function hasJobRelatedContent(lowerText: string): boolean {
 // ---------------------------------------------------------------------------
 // Format validators
 // ---------------------------------------------------------------------------
+
+/** Bandingkan dua nilai teks: huruf kecil, tanpa tanda baca dan spasi berlebih. */
+function isSameText(a: string, b: string): boolean {
+  const normalize = (value: string): string =>
+    value
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  return normalize(a) === normalize(b);
+}
 
 function isValidContact(contact: string): boolean {
   // URL

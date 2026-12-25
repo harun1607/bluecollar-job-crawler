@@ -15,6 +15,8 @@ Data hasil crawling akan dipantau dan dikurasi lewat CMS di repo [`bluecollar-jo
 
 Sebelum menulis crawler pertama, baca dulu [docs/aturan-crawling.md](docs/aturan-crawling.md).
 
+Status pekerjaan terkini (apa yang selesai, apa yang tertunda, apa yang menunggu keputusan mentor) disimpan di folder lokal `Catatan-Kerja/` — folder ini tidak masuk repo, jadi tidak ada tautan ke sana di README ini. Isi ringkasan harian, perintah manual, runbook, dan review ada di folder tersebut.
+
 ## Menjalankan
 
 Butuh Node.js 22 atau lebih baru.
@@ -39,8 +41,11 @@ npm run crawl       # jalankan semua crawler
 
    ```bash
    cd ocr-service
-   .venv/Scripts/python -m uvicorn main:app --port 8001
+   .venv\Scripts\python.exe -m uvicorn main:app --port 8001
    ```
+
+   Setara dengan `npm run ocr:start` dari root repo (path ke executable pakai
+   backslash karena dijalankan lewat cmd.exe).
 
    Kalau service ini mati, crawl **tidak** berhenti: semua media ditandai `ocrStatus="failed"` dan teks poster dibaca Gemini Vision (jika aktif). `npm run preflight` menandai ini sebagai peringatan, bukan error.
 
@@ -62,7 +67,7 @@ Selama belum ada crawler yang terdaftar di `src/index.ts`, hasilnya masih kosong
 | Gemini tidak dipanggil | `GEMINI_ENABLED=false`, mode `disabled`, quality gate lolos, atau kuota harian habis | Cek `data/audit/gemini-audit.jsonl` (alasan routing tercatat) dan `data/gemini-usage.json` |
 | Semua media `ocrStatus="failed"` | Service PaddleOCR mati | Jalankan service OCR; crawl tetap jalan tanpa OCR |
 
-Untuk gejala lain (kuota Gemini habis, provider 503, session Telegram invalid, checkpoint rusak, registry cache rusak) ada langkah pemulihan lengkap di [docs/runbook-pemulihan-crawler.md](docs/runbook-pemulihan-crawler.md).
+Untuk gejala lain (kuota Gemini habis, provider 503, session Telegram invalid, checkpoint rusak, registry cache rusak) ada langkah pemulihan lengkap di [Catatan-Kerja/runbook-pemulihan-crawler.md](Catatan-Kerja/runbook-pemulihan-crawler.md).
 
 ## Integrasi Gemini Vision (opsional)
 
@@ -157,8 +162,9 @@ db/schema.sql          tabel PostgreSQL: staging dan publikasi
 data/sample/           contoh CSV (data fiktif)
 data/output/           hasil crawling, tidak di-commit
 data/dedupe-hashes.json  hash deduplikasi cross-run, tidak di-commit
-docs/                  PRD, SLS, kamus data, aturan crawling, development log
-docs/runbook-pemulihan-crawler.md  langkah diagnosis dan pemulihan saat crawl gagal
+docs/                  PRD, SLS, kamus data, aturan crawling (file master mentor)
+Catatan-Kerja/        catatan kerja terpisah: ringkasan harian, development log
+                      lanjutan, runbook pemulihan, usulan keputusan, kamus jejak AI
 ```
 
 ## Cara kerja tim
@@ -195,4 +201,13 @@ npm run crawl            # jalankan semua crawler
 npm run validate         # uji akurasi extractor terhadap sampel berlabel
 npm run test:gemini      # uji pipeline Gemini Vision (tanpa panggilan API)
 node clean-csv.js <file-input.csv> [file-output.csv] #untuk merubah file csv asli ke bentuk yang sudah di rubah menjadi data jadi
+cd ocr-service
+.venv\Scripts\python.exe -m uvicorn main:app --port 8001 # untuk menyalakan ocr service
+
+npm run ocr:start     # service OCR (terminal baru, jangan ditutup; Ctrl+C untuk stop)
+npm run ocr:health    # cek: {"status":"ok","model_loaded":true,...}
+npm run preflight     # cek prasyarat
+npm run test          # 54 test (48 gemini + 6 lock), tanpa API
+npm run typecheck
+npm run validate
 ```

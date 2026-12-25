@@ -73,46 +73,6 @@ Setelah `job_posts` dibuat:
 - Postingan yang sama dari sumber lain: `review_status = 'duplicate'`, dan `job_post_id` menunjuk ke lowongan yang sama.
 - `job_posts.status` dimulai dari `draft`. Isi `published_at` saat statusnya diubah menjadi `published`.
 
-## Jejak proses AI (audit Gemini Vision)
-
-Lapisan Gemini Vision menulis jejak prosesnya sendiri. Data ini **bukan** bagian kontrak lowongan: tidak masuk CSV, tidak masuk `raw_job_postings`, dan tidak ikut ke `job_posts`. Yang masuk ke lowongan hanyalah nilai field yang lolos validasi (punya evidence dan didukung sumber).
-
-Semua file di bawah berada di folder `data/` dan tidak disimpan di Git.
-
-| File | Isi | Digunakan untuk |
-|---|---|---|
-| `data/audit/gemini-audit.jsonl` | satu baris JSON per kejadian AI | Menelusuri alasan routing, konflik, dan biaya token |
-| `data/gemini-registry.json` | cache hasil Gemini per media | Menghindari request ulang untuk gambar yang sama |
-| `data/gemini-usage.json` | penghitung kuota harian | Menjaga kuota tetap di bawah rate limit project |
-| `logs/crawler-<tanggal>.log` | log terstruktur crawler (JSON per baris) | Monitoring dan penanganan insiden |
-
-### Isi baris audit (`data/audit/gemini-audit.jsonl`)
-
-| Kolom | Wajib | Contoh | Keterangan |
-|---|---|---|---|
-| `event` | ya | `gemini_extraction_completed` | Jenis kejadian: `gemini_skipped`, `gemini_extraction_completed`, `gemini_failed` |
-| `timestamp` | ya | `2026-12-23T02:10:11.500Z` | Waktu kejadian, ISO 8601 |
-| `channel` | tidak | `lokerjakarta` | Username channel asal media |
-| `messageId` | tidak | `30878` | ID pesan Telegram asal |
-| `groupedId` | tidak | `a1b2c3` | ID grup album, kalau media berasal dari album |
-| `mediaHash` | tidak | `9f2c...` (64 karakter) | SHA-256 media, boleh dipakai sebagai kunci joins dengan registry |
-| `model` | ya | `gemini-3.5-flash-lite` | Model yang dipakai |
-| `mode` | ya | `shadow` | Mode yang aktif saat itu: `shadow` atau `active` |
-| `status` | ya | `success` | `success`, `skipped`, atau `failed` |
-| `reason` | tidak | `ai_skipped_quota_guard` | Alasan skip (kuota habis, circuit breaker terbuka, gambar tidak terbaca) |
-| `latencyMs` | tidak | `2410` | Lama permintaan AI |
-| `cacheHit` | tidak | `false` | `true` bila hasil diambil dari cache tanpa memanggil API |
-| `routingReasons` | tidak | `["ocr_kosong"]` | Alasan quality gate memutuskan AI perlu dipanggil |
-| `fieldsRecovered` | tidak | `["companyName"]` | Field yang nilainya diisi atau dikoreksi AI |
-| `conflicts` | tidak | `["locationCity"]` | Field yang berbeda antara extractor dan AI — menjadi `review` di mode `active` |
-| `invalidFields` | tidak | `["salaryMin"]` | Field yang ditolak karena tidak punya bukti atau tidak didukung sumber |
-| `violations` | tidak | `["Field di luar schema diabaikan: namaPemilik."]` | Catatan pelanggaran kontrak respons |
-| `inputTokens`, `outputTokens` | tidak | `1200`, `340` | Pemakaian token dari provider (kalau tersedia) |
-| `errorCode` | tidak | `rate_limit` | Kategori error: `authentication`, `rate_limit`, `provider_unavailable`, `network`, `invalid_response`, dan sejenisnya |
-| `errorMessage` | tidak | `429 too many requests` | Pesan error yang sudah disanitasi (tanpa API key) |
-
-Jejak di `logs/crawler-<tanggal>.log` memakai bentuk yang sama, ditambah field `module` (`ai/gemini-service`, `ai/gemini-client`), `level`, dan `executionId`. Jangan menulis credential, nomor telepon, atau alamat email applicant ke kedua jenis jejak tersebut.
-
 ## Akun CMS (`cms_users`)
 
 Akun tim yang boleh login ke `bluecollar-job-cms`. Tidak ada halaman daftar: akun dibuat oleh admin. Email dan nama adalah data pribadi, jadi jangan ditulis ke log. `password_hash` tidak boleh dikirim ke browser atau ikut di respons API.

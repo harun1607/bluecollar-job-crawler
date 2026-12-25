@@ -12,7 +12,7 @@ import type { OcrResult, MediaInfo } from "./ocr-types.ts";
 import type { OcrEngine } from "./engines/ocr-engine.interface.ts";
 import { createOcrEngine } from "./engines/engine-factory.ts";
 import { cleanOcrText } from "./post-processing/text-cleaner.ts";
-import { correctNumericText } from "./post-processing/char-correction.ts";
+import { correctNumericText, correctCommonWords } from "./post-processing/char-correction.ts";
 import { filterByLineConfidence } from "./post-processing/confidence-filter.ts";
 
 const OCR_LANGUAGE        = process.env.OCR_LANGUAGE ?? "ind+eng";
@@ -81,7 +81,7 @@ export async function runOcr(
       };
     }
 
-    const cleaned = cleanOcrText(correctNumericText(filtered.text));
+    const cleaned = cleanOcrText(correctCommonWords(correctNumericText(filtered.text)));
     const ocrText = cleaned.length >= OCR_MIN_TEXT_LENGTH ? cleaned : null;
 
     return {
