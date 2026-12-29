@@ -306,6 +306,166 @@ async function run(): Promise<void> {
     assert.equal(outcome.extraction?.fields.namaPemilik, undefined);
   });
 
+  // ── isSupported toleran (Tahap D1) ───────────────────────────────────────
+  // Isi valid tapi ditolak karena urutan/pemisah berbeda dari sumber.
+
+  const posterCtx = {
+    telegramText: null,
+    ocrText: [
+      "Kualifikasi:",
+      "Pria / wanita - Berusia maksimal 30 tahun - Pendidikan minimal SMK/Sederajat.",
+      "- Memiliki Kendaraan - Jujur, Sopan, & Memiliki Komitmen",
+    ].join("\n"),
+    combinedText: null,
+  };
+
+  await test("nilai inferensi model (evidence dari poster, nilai bukan) → tetap ditolak", () => {
+    // Kasus nyata casa-welle: model menyimpulkan kategori "konstruksi" dari
+    // poster purchasing. Kutipan evidence-nya memang berasal dari poster,
+    // tapi nilainya bukan kutipan sumber — tidak boleh lolos hanya karena
+    // evidence-nya cocok fuzzy dengan sumber.
+    const outcome = validateGeminiResponse(JSON.stringify({
+      schema_version: "1.0",
+      extraction_status: "success",
+      fields: {
+        category: {
+          value: "konstruksi",
+          evidence: "Purchasing Interior, material interior dan sipil, gambar kerja",
+          source: "image", confidence: "high",
+        },
+      },
+      conflicts: [], warnings: [],
+    }), {
+      telegramText: null,
+      ocrText: [
+        "Purchasing Interior",
+        "Lokasi: Area Gading Serpong",
+        "KUALIFIKASI",
+        "Lulusan SMK atau S1 Desain Interior,",
+        "Bisa membaca gambar kerja dan",
+        "memahami material interior",
+        "Memahami proses pembelian",
+        "material interior dan sipil",
+      ].join("\n"),
+      combinedText: null,
+    });
+
+    assert.equal(outcome.ok, true);
+    assert.ok(outcome.invalidFields.includes("category"));
+  });
+
+  await test("nilai requirements dengan 1 typo OCR → diterima (token overlap ≥ 60 %)", () => {
+    // Kasus nyata run 28 Des: OCR menulis "bengalaman", model menulis "pengalaman".
+    // Evidence = nilai penuh (bukan potongan), persis seperti keluaran model.
+    const value = "Minimal D3/SMA sederajat, Mempunyai ijazah asli, Usia maksimal 33 tahun, "
+                + "Penampilan Rapih dan Sopan, Mempunyai pengalaman 1th dibidang Yang sama, "
+                + "Memiliki kendaraan minimal motor";
+
+    const outcome = validateGeminiResponse(JSON.stringify({
+      schema_version: "1.0",
+      extraction_status: "success",
+      fields: {
+        requirements: {
+          value, evidence: value,
+          source: "image", confidence: "high",
+        },
+      },
+      conflicts: [], warnings: [],
+    }), {
+      telegramText: null,
+      ocrText: "Minimal D3/SMA sederajat, Mempunyai ijazah asli, Usia maksimal 33 tahun, "
+             + "Penampilan Rapih dan Sopan, Mempunyai bengalaman 1th dibidang Yang sama, "
+             + "Memiliki kendaraan minimal motor",
+      combinedText: null,
+    });
+
+    assert.equal(outcome.ok, true);
+    assert.deepEqual(outcome.invalidFields, []);
+  });
+
+  await test("nilai requirements dengan pemisah berbeda → diterima (token overlap tinggi)", () => {
+    const value = [
+      "Pria / wanita; Berusia maksimal 30 tahun; Pendidikan minimal SMK/Sederajat.;",
+      "Memiliki Kendaraan; Jujur, Sopan, & Memiliki Komitmen",
+    ].join(" ");
+
+    const outcome = validateGeminiResponse(JSON.stringify({
+      schema_version: "1.0",
+      extraction_status: "success",
+      fields: {
+        requirements: {
+          value, evidence: "Pria / wanita - Berusia maksimal 30 tahun",
+          source: "image", confidence: "high",
+        },
+      },
+      conflicts: [], warnings: [],
+    }), posterCtx);
+
+    assert.equal(outcome.ok, true);
+    assert.deepEqual(outcome.invalidFields, []);
+    assert.equal(outcome.extraction?.fields.requirements?.value, value);
+  });
+
+  await test("nilai dengan token inti tidak ada di sumber → tetap ditolak", () => {
+    const outcome = validateGeminiResponse(JSON.stringify({
+      schema_version: "1.0",
+      extraction_status: "success",
+      fields: {
+        jobTitle: {
+          value: "Operator Produksi Panel Surya", evidence: "Operator Produksi",
+          source: "image", confidence: "high",
+        },
+      },
+      conflicts: [], warnings: [],
+    }), posterCtx);
+
+    assert.equal(outcome.ok, true);
+    assert.ok(outcome.invalidFields.includes("jobTitle"));
+  });
+
+  await test("nilai satu kata yang ada di sumber → diterima", () => {
+    const outcome = validateGeminiResponse(JSON.stringify({
+      schema_version: "1.0",
+      extraction_status: "success",
+      fields: {
+        locationCity: {
+          value: "Karawang", evidence: "Lokasi: Karawang",
+          source: "image", confidence: "high",
+        },
+      },
+      conflicts: [], warnings: [],
+    }), {
+      telegramText: null,
+      ocrText: "Posisi: Operator Produksi\nLokasi: Karawang\nGaji: Rp 3.000.000",
+      combinedText: null,
+    });
+
+    assert.equal(outcome.ok, true);
+    assert.deepEqual(outcome.invalidFields, []);
+  });
+
+  await test("nilai requirements multi-baris (baris baru di sumber) → diterima", () => {
+    const outcome = validateGeminiResponse(JSON.stringify({
+      schema_version: "1.0",
+      extraction_status: "success",
+      fields: {
+        requirements: {
+          value: "Usia 22 - 30 tahun, Pendidikan Diploma, Tanpa pengalaman bekerja",
+          evidence: "Usia 22 - 30 tahun\nPendidikan Diploma\nTanpa pengalaman bekerja",
+          source: "image", confidence: "high",
+        },
+      },
+      conflicts: [], warnings: [],
+    }), {
+      telegramText: null,
+      ocrText: "Usia 22 - 30 tahun\nPendidikan Diploma\nTanpa pengalaman bekerja",
+      combinedText: null,
+    });
+
+    assert.equal(outcome.ok, true);
+    assert.deepEqual(outcome.invalidFields, []);
+  });
+
   // ── Rekonsiliasi (TDD §6.8) ─────────────────────────────────────────────
 
   await test("extractor + Gemini sama → nilai extractor dipertahankan", () => {
@@ -342,13 +502,112 @@ async function run(): Promise<void> {
 
   await test("mode shadow: konflik Gemini tidak mengubah status final", () => {
     // Shadow wajib menjaga hasil final sama dengan baseline (TDD §6.6).
-    assert.equal(aiConflictsAffectStatus("shadow", ["jobTitle: a vs b"]), false);
-    assert.equal(aiConflictsAffectStatus("disabled", ["jobTitle: a vs b"]), false);
+    assert.equal(aiConflictsAffectStatus("shadow", { blockingConflicts: ["jobTitle: a vs b"] }), false);
+    assert.equal(aiConflictsAffectStatus("disabled", { blockingConflicts: ["jobTitle: a vs b"] }), false);
   });
 
   await test("mode active: konflik Gemini memaksa status review", () => {
-    assert.equal(aiConflictsAffectStatus("active", ["jobTitle: a vs b"]), true);
-    assert.equal(aiConflictsAffectStatus("active", []), false);
+    assert.equal(aiConflictsAffectStatus("active", { blockingConflicts: ["jobTitle: a vs b"] }), true);
+    assert.equal(aiConflictsAffectStatus("active", { blockingConflicts: [] }), false);
+  });
+
+  // ── A4: konflik kosmetik vs blocking (T-5) ──────────────────────────────
+  // Sumber temuan: 9 konflik run 28 Des, hanya 2 yang benar-benar mengubah
+  // isi posting. Konflik kosmetik tidak boleh menjatuhkan status ke review.
+
+  await test("A4: nomor HP beda format → konflik kosmetik, tidak memblokir", () => {
+    const extraction = {
+      schemaVersion: "1.0",
+      extractionStatus: "success" as const,
+      fields: {
+        applyContact: { value: "085210064550", evidence: "Hubungi 085210064550", source: "image" as const, confidence: "high" as const },
+      },
+      conflicts: [],
+      warnings: [],
+    };
+    const result = reconcileFields(makeExtracted({ applyContact: "+6285210064550" }), extraction);
+    assert.equal(result.conflicts.length, 1);
+    assert.deepEqual(result.blockingConflicts, []);
+    assert.equal(result.cosmeticConflicts.length, 1);
+    assert.equal(aiConflictsAffectStatus("active", result), false);
+  });
+
+  await test("A4: kontak superset (email vs email+telepon) → konflik kosmetik", () => {
+    // Kasus nyata run 28 Des: poster mencantumkan email + telepon, extractor
+    // hanya menangkap email. Kontak sama, bukan kontak yang berbeda.
+    const extraction = {
+      schemaVersion: "1.0",
+      extractionStatus: "success" as const,
+      fields: {
+        applyContact: { value: "heri.markos@citraasribuana.com / 0812 7608 9090", evidence: "heri.markos@citraasribuana.com / 0812 7608 9090", source: "image" as const, confidence: "high" as const },
+      },
+      conflicts: [],
+      warnings: [],
+    };
+    const result = reconcileFields(makeExtracted({ applyContact: "heri.markos@citraasribuana.com" }), extraction);
+    assert.equal(result.conflicts.length, 1);
+    assert.deepEqual(result.blockingConflicts, []);
+    assert.equal(result.cosmeticConflicts.length, 1);
+  });
+
+  await test("A4: kontak berbeda (email vs telepon lain) → konflik blocking", () => {
+    const extraction = {
+      schemaVersion: "1.0",
+      extractionStatus: "success" as const,
+      fields: {
+        applyContact: { value: "0812 9999 0000", evidence: "0812 9999 0000", source: "image" as const, confidence: "high" as const },
+      },
+      conflicts: [],
+      warnings: [],
+    };
+    const result = reconcileFields(makeExtracted({ applyContact: "heri.markos@citraasribuana.com" }), extraction);
+    assert.ok(result.blockingConflicts.length > 0);
+  });
+
+  await test("A4: judul superset → konflik kosmetik, tidak memblokir", () => {
+    const extraction = {
+      schemaVersion: "1.0",
+      extractionStatus: "success" as const,
+      fields: {
+        jobTitle: { value: "Direct Sales / Sales Promotor / Sales Marketing", evidence: "Direct Sales", source: "image" as const, confidence: "high" as const },
+      },
+      conflicts: [],
+      warnings: [],
+    };
+    const result = reconcileFields(makeExtracted({ jobTitle: "Direct Sales" }), extraction);
+    assert.equal(result.conflicts.length, 1);
+    assert.deepEqual(result.blockingConflicts, []);
+    assert.equal(aiConflictsAffectStatus("active", result), false);
+  });
+
+  await test("A4: satuan gaji berbeda (month vs day) → konflik blocking", () => {
+    const extraction = {
+      schemaVersion: "1.0",
+      extractionStatus: "success" as const,
+      fields: {
+        salaryPeriod: { value: "day", evidence: "170.000/hari", source: "image" as const, confidence: "high" as const },
+      },
+      conflicts: [],
+      warnings: [],
+    };
+    const result = reconcileFields(makeExtracted({ salaryPeriod: "month" }), extraction);
+    assert.equal(result.blockingConflicts.length, 1);
+    assert.equal(aiConflictsAffectStatus("active", result), true);
+  });
+
+  await test("A4: kota berbeda → konflik blocking", () => {
+    const extraction = {
+      schemaVersion: "1.0",
+      extractionStatus: "success" as const,
+      fields: {
+        locationCity: { value: "Jabodetabek", evidence: "Jabodetabek", source: "image" as const, confidence: "high" as const },
+      },
+      conflicts: [],
+      warnings: [],
+    };
+    const result = reconcileFields(makeExtracted({ locationCity: "Berbagai Wilayah" }), extraction);
+    assert.equal(result.blockingConflicts.length, 1);
+    assert.equal(aiConflictsAffectStatus("active", result), true);
   });
 
   await test("extractor dan Gemini berbeda → conflict, tidak overwrite", () => {

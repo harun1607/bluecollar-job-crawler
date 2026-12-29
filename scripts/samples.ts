@@ -371,7 +371,8 @@ Kami sedang mencari kandidat terbaik untuk mengisi posisi Sales Motoris dan Sale
 📲 Kirim CV: wa.me/6285190061788`.trim(),
     expected: {
       jobTitle:       "Sales Motoris",
-      category:       null,
+      // Posisi penjualan → retail (B1: kata kunci "sales" masuk daftar retail).
+      category:       "retail",
       locationCity:   "Jakarta Barat",
       employmentType: null,
       hasCompany:     false,
@@ -668,7 +669,8 @@ Wa.me/6285183002708 (HR Tiara)
 📅 Deadline: 23 Oktober 2026`.trim(),
     expected: {
       jobTitle:       "Marketing",
-      category:       null,
+      // "MARKETING / SALES" → retail (kata kunci "sales" menang saat seri).
+      category:       "retail",
       locationCity:   null,
       employmentType: null,
       hasCompany:     false,
@@ -846,7 +848,8 @@ Syarat dan ketentuan:
 - Kemampuan komputerisasi (Microsoft, Google Workspace)`.trim(),
     expected: {
       jobTitle:       "Admin Sistem Operasi",
-      category:       null,
+      // Administrasi/back-office → "lainnya" (B1). Dahulu: null.
+      category:       "lainnya",
       locationCity:   null,
       employmentType: null,
       hasCompany:     true,
@@ -868,7 +871,8 @@ Kualifikasi:
 📩 hrd.ptbsi@gmail.com`.trim(),
     expected: {
       jobTitle:       "Sales Executive B2B",
-      category:       null,
+      // Posisi penjualan → retail (B1). Dahulu: null.
+      category:       "retail",
       locationCity:   null,
       employmentType: null,
       hasCompany:     false,
@@ -966,7 +970,8 @@ Kualifikasi:
 Kirim CV ke HRD: Csviavisa@gmail.com`.trim(),
     expected: {
       jobTitle:       "Sales Marketing",
-      category:       null,
+      // Posisi penjualan → retail (B1). Dahulu: null.
+      category:       "retail",
       locationCity:   "Serpong",
       employmentType: null,
       hasCompany:     false,
@@ -1299,8 +1304,9 @@ Dibuka lowongan kerja untuk posisi:
 Subject: Lamaran Part Time`,
     expected: {
       jobTitle:       "Admin Live",
+      // Administrasi/back-office → "lainnya" (B1). Dahulu: null, karena
       // "Admin Live" tidak masuk kategori mana pun pada daftar keyword.
-      category:       null,
+      category:       "lainnya",
       locationCity:   "Tangerang Selatan",
       employmentType: "part_time",
       hasCompany:     false,

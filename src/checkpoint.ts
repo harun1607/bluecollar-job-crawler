@@ -187,6 +187,26 @@ export class CheckpointManager {
   }
 
   /**
+   * Perbarui timestamp checkpoint tanpa mengubah posisi pesan.
+   *
+   * Dipakai untuk channel yang tidak punya pesan baru (C4): `lastMessageId`
+   * tetap, tapi `updatedAt` mencerminkan kapan channel terakhir dicek.
+   * Tanpa ini, `updatedAt` channel sepi tertinggal di tanggal pesan terakhir
+   * dan terlihat seperti crawler mati.
+   */
+  touch(channelUsername: string): void {
+    this.assertLoaded();
+
+    const existing = this.store[channelUsername];
+    if (!existing) return;
+
+    this.store[channelUsername] = {
+      lastMessageId: existing.lastMessageId,
+      updatedAt:     new Date().toISOString(),
+    };
+  }
+
+  /**
    * Simpan semua checkpoint ke file menggunakan atomic write.
    * Tulis ke file sementara dulu (.tmp), lalu rename — cegah korupsi.
    */

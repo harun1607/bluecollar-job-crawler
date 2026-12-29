@@ -6,6 +6,10 @@
  *   untuk laporan benchmark.
  * - mode `active` → field kosong diisi dari Gemini, field yang berbeda
  *   ditandai konflik (tidak ditimpa), dan hasilnya dinormalisasi ulang.
+ *
+ * Konflik dibedakan dua tingkat (T-5): yang blocking (field inti berbeda
+ * isi, satuan gaji berbeda, kontak berbeda) menurunkan status ke review;
+ * yang kosmetik (beda format nomor, judul superset) hanya dicatat.
  */
 
 import { normalizeJob } from "../normalizer.ts";
@@ -25,6 +29,8 @@ export interface ApplyAiParams {
 export interface ApplyAiResult {
   normalized:    NormalizedJob;
   conflicts:     string[];
+  blockingConflicts:  string[];
+  cosmeticConflicts:  string[];
   appliedFields: string[];
   agreedFields:  string[];
 }
@@ -35,9 +41,15 @@ export interface ApplyAiResult {
  * Hanya mode `active` yang boleh mengubah hasil (TDD §6.6): pada mode
  * `shadow`/`disabled` hasil final wajib identik dengan baseline, konflik
  * hanya dicatat di audit JSONL.
+ *
+ * Hanya konflik BLOCKING yang menurunkan status. Konflik kosmetik tetap
+ * masuk laporan tapi tidak menjatuhkan posting ke review.
  */
-export function aiConflictsAffectStatus(mode: GeminiMode, conflicts: string[]): boolean {
-  return mode === "active" && conflicts.length > 0;
+export function aiConflictsAffectStatus(
+  mode: GeminiMode,
+  result: { blockingConflicts: string[] }
+): boolean {
+  return mode === "active" && result.blockingConflicts.length > 0;
 }
 
 export function applyAiResult(params: ApplyAiParams): ApplyAiResult {
@@ -47,6 +59,8 @@ export function applyAiResult(params: ApplyAiParams): ApplyAiResult {
     return {
       normalized,
       conflicts: [],
+      blockingConflicts: [],
+      cosmeticConflicts: [],
       appliedFields: [],
       agreedFields: [],
     };
@@ -59,6 +73,8 @@ export function applyAiResult(params: ApplyAiParams): ApplyAiResult {
     return {
       normalized,
       conflicts: recon.conflicts,
+      blockingConflicts: recon.blockingConflicts,
+      cosmeticConflicts: recon.cosmeticConflicts,
       appliedFields: recon.appliedFields,
       agreedFields: recon.agreedFields,
     };
@@ -67,7 +83,9 @@ export function applyAiResult(params: ApplyAiParams): ApplyAiResult {
   return {
     normalized: normalizeJob(recon.job, rawText),
     conflicts:  recon.conflicts,
+    blockingConflicts: recon.blockingConflicts,
+    cosmeticConflicts: recon.cosmeticConflicts,
     appliedFields: recon.appliedFields,
-    agreedFields:  recon.agreedFields,
+    agreedFields: recon.agreedFields,
   };
 }

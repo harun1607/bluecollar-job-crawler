@@ -26,6 +26,14 @@ logs/
 scripts/*
 !scripts/test-gemini-pipeline.ts
 !scripts/test-crawler-lock.ts
+!scripts/test-checkpoint.ts
+!scripts/test-review-2026-12-28.ts
+!scripts/build-review-fixture.ts
+!scripts/capture-gemini-raw.ts
+!scripts/measure-validator-support.ts
+!scripts/fixtures/
+scripts/fixtures/*
+!scripts/fixtures/measure-sample.json
 !scripts/benchmark-gemini.ts
 !scripts/benchmark-dataset.ts
 !scripts/preflight.ts
@@ -40,3 +48,4 @@ Docs-Prep-CMS
 Docs-Prep-Repair
 Master-file-cms-and-crawler
 .claude/
+data/

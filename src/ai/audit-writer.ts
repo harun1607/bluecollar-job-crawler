@@ -24,6 +24,10 @@ export interface GeminiAuditRecord {
   routingReasons?: string[];
   fieldsRecovered?: string[];
   conflicts?:      string[];
+  /** Konflik yang menurunkan status posting ke review (T-5). */
+  blockingConflicts?: string[];
+  /** Konflik kosmetik — dicatat, tidak memblokir. */
+  cosmeticConflicts?: string[];
   invalidFields?:  string[];
   violations?:     string[];
   inputTokens?:    number;

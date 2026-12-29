@@ -4,6 +4,7 @@
  */
 
 import type { Category, EmploymentType, SalaryPeriod } from "./job-posting.ts";
+import { findPositionList } from "./posting-signals.ts";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -60,6 +61,12 @@ const CATEGORY_KEYWORDS: Record<Category, string[]> = {
     "spg", "spb", "kasir", "pramuniaga", "sales promotion",
     "toko", "minimarket", "indomaret", "alfamart",
     "retail", "counter",
+    // Posisi penjualan (T-1 run 28 Des). "sales" polos ikut dipakai karena
+    // sebagian besar poster penjualan hanya menyebut "sales" ("Sales Executive",
+    // "Sales Marketing"). Urutan prioritas di extractCategory yang memastikan
+    // kategori blue-collar lain menang saat skornya sama.
+    "sales", "sales consultant", "field sales", "sales lapangan",
+    "canvasser", "canvassing",
   ],
   fnb: [
     "cook", "koki", "barista", "waiter", "waitress",
@@ -77,7 +84,16 @@ const CATEGORY_KEYWORDS: Record<Category, string[]> = {
     "ac", "servis", "maintenance", "mechanical",
     "electrical", "hvac",
   ],
-  lainnya: [],
+  lainnya: [
+    // Posisi yang jelas kerja tapi tidak cocok kategori blue-collar lain.
+    // "admin" = pekerjaan administrasi/back-office, bukan penjualan.
+    // "marketing" ikut dipakai: kata itu memang sering muncul di bagian
+    // kualifikasi ("Digital Marketing"), tapi kategori ini adalah fallback
+    // terakhir — kategori spesifik menang saat skornya sama.
+    "admin", "admin staff", "admin finance",
+    "marketing",
+    "host live stream", "host live game", "live streaming",
+  ],
 };
 
 const EMPLOYMENT_TYPE_KEYWORDS: Record<EmploymentType, string[]> = {
@@ -125,7 +141,10 @@ export function extractJobInfo(text: string): ExtractedJob {
   // Nama perusahaan dihitung lebih dulu: judul kandidat yang identik dengan
   // nama perusahaan berarti ekstraktor capturing brand, bukan posisi.
   const companyName = extractCompanyName(normalized);
-  const jobTitle    = extractJobTitle(normalized, companyName);
+  const jobTitle    = pickMultiPositionTitle(
+    normalized,
+    extractJobTitle(normalized, companyName)
+  );
 
   return {
     jobTitle,
@@ -462,6 +481,26 @@ function cleanTitle(raw: string): string {
     .replace(/^\p{L}/u, (c) => c.toUpperCase());
 }
 
+/**
+ * Memilih judul untuk poster yang menawarkan lebih dari satu posisi (T-3).
+ *
+ * Poster seperti "Server / Cashier / Cook" sebelumnya menghasilkan satu judul
+ * acak yang menutupi posisi lain ("Cook"). Sekarang posisi pertama yang
+ * tertulis di poster yang dipakai: deterministik dan sesuai urutan baca.
+ *
+ * Poster multi-posisi tetap ditandai untuk kurasi manual oleh validator
+ * (src/validator.ts) — daftar posisi lengkap ikut dicatat di alasan review.
+ */
+function pickMultiPositionTitle(text: string, title: string | null): string | null {
+  const positions = findPositionList(text);
+  if (positions.length < 2) return title;
+  // Terlalu banyak hasil = noise, jangan dipaksa jadi judul.
+  if (positions.length > 6) return title;
+
+  const first = cleanTitle(positions[0]);
+  return isTitleValid(first) ? first : title;
+}
+
 // ---------------------------------------------------------------------------
 // Company Name
 // ---------------------------------------------------------------------------
@@ -629,9 +668,11 @@ function extractCategory(text: string): Category | null {
   const lower = text.toLowerCase();
   const scores: Partial<Record<Category, number>> = {};
 
+  // Urutan = prioritas. "lainnya" paling akhir karena itu fallback:
+  // kategori spesifik harus menang kalau sama-sama cocok.
   const priority: Category[] = [
     "driver", "kurir", "gudang", "security", "kebersihan",
-    "produksi", "retail", "fnb", "konstruksi", "teknisi",
+    "produksi", "retail", "fnb", "konstruksi", "teknisi", "lainnya",
   ];
 
   for (const cat of priority) {

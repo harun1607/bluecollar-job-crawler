@@ -1,0 +1,7 @@
+[
+ {
+  "key": "fixture-a",
+  "sourceText": "Posisi: Sorter Gudang\nPersyaratan:\nUsia maksimal 33 tahun\nMempunyai ijazah asli\nMempunyai bengalaman 1th",
+  "raw": "{\"schema_version\":\"1.0\",\"extraction_status\":\"success\",\"fields\":{\"requirements\":{\"value\":\"Usia maksimal 33 tahun, Mempunyai ijazah asli, Mempunyai pengalaman 1th\",\"evidence\":\"Usia maksimal 33 tahun, Mempunyai ijazah asli, Mempunyai pengalaman 1th\",\"source\":\"image\",\"confidence\":\"high\"},\"jobTitle\":{\"value\":\"Sorter Gudang\",\"evidence\":\"Sorter Gudang\",\"source\":\"image\",\"confidence\":\"high\"}},\"conflicts\":[],\"warnings\":[]}"
+ }
+]

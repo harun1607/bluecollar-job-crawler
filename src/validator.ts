@@ -11,6 +11,7 @@
 
 import type { NormalizedJob } from "./normalizer.ts";
 import type { Category } from "./job-posting.ts";
+import { findPositionList, isBrandOnlyTitle } from "./posting-signals.ts";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -83,6 +84,19 @@ export function validateJob(
   // brand, bukan posisi. Posting seperti ini wajib dikurasi manual.
   if (job.jobTitle && job.companyName && isSameText(job.jobTitle, job.companyName)) {
     reasons.push("job_title identik dengan company_name — kemungkinan bukan nama posisi.");
+  }
+
+  // Judul berupa nama brand tetap lolos di atas saat company_name kosong.
+  // Contoh nyata run 28 Des: judul "Dadar Beredar" (nama brand), posisi
+  // sebenarnya "Crew Outlet" ada di baris berikutnya.
+  if (job.jobTitle && isBrandOnlyTitle(rawText, job.jobTitle)) {
+    reasons.push("job_title berisi nama brand, bukan nama posisi.");
+  }
+
+  // Poster yang menawarkan beberapa posisi: judul hasil ekstraksi hanya
+  // memuat satu, jadi kurator perlu melihat semua pilihan.
+  if (job.jobTitle && findPositionList(rawText).length > 1) {
+    reasons.push("job_title multi-posisi (lebih dari satu posisi dalam poster) — kurator harus memilih satu posisi.");
   }
 
   // ── 3. Cek format field opsional yang sudah terisi ───────────────────────

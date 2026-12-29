@@ -39,9 +39,20 @@ export interface QualityAssessment {
   signals: QualitySignals;
 }
 
+/**
+ * Tingkat dampak konflik antara extractor dan Gemini (T-5).
+ * - blocking : konflik mengubah isi posting → menurunkan status ke review.
+ * - cosmetic : beda format/superset → hanya dicatat di laporan.
+ */
+export type ConflictSeverity = "blocking" | "cosmetic";
+
 export interface ReconciliationResult {
   job:            ExtractedJob;
   conflicts:      string[];
+  /** Konflik yang benar-benar mengubah isi posting (menurunkan status). */
+  blockingConflicts:  string[];
+  /** Konflik kosmetik (beda format/superset) — dicatat, tidak memblokir. */
+  cosmeticConflicts:  string[];
   appliedFields:  string[];
   agreedFields:   string[];
 }

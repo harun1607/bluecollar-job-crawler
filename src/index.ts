@@ -34,6 +34,7 @@ import { applyAiResult, aiConflictsAffectStatus } from "./extraction/apply-ai-re
 import type { ProcessedMedia } from "./extraction/extraction-types.ts";
 import { TelegramClient } from "telegram";
 import { Deduplicator } from "./deduplicator.ts";
+import { RunDuplicateTracker, postingIdentity } from "./duplicate-detector.ts";
 
 // ---------------------------------------------------------------------------
 // Lock — cegah dua proses jalan bersamaan
@@ -332,6 +333,10 @@ async function main(): Promise<void> {
   // Tampung hasil accepted untuk ditulis ke CSV
   const acceptedRows: JobPosting[] = [];
 
+  // Deduplikasi dalam run: poster identik dari channel berbeda dihitung satu
+  // kali (T-7). Penyimpanannya di memori, hanya berlaku untuk run ini.
+  const runDuplicates = new RunDuplicateTracker();
+
   //  Per-channel processing 
   const activeChannels = config.channels.filter((c) => c.active);
 
@@ -425,6 +430,7 @@ async function main(): Promise<void> {
 
         //  Quality gate + Gemini Vision (bila aktif)
         let aiConflicts: string[] = [];
+        let aiBlockingConflicts: string[] = [];
 
         // Hanya gambar yang dikirim ke Gemini — dokumen/PDF tidak.
         const imageMedia = mediaList.filter((m) => m.mimeType.startsWith("image/"));
@@ -486,6 +492,7 @@ async function main(): Promise<void> {
 
               normalized  = applied.normalized;
               aiConflicts = applied.conflicts;
+              aiBlockingConflicts = applied.blockingConflicts;
               counters.geminiConflicts   += aiConflicts.length;
               counters.geminiFieldsAdded += applied.appliedFields.length;
 
@@ -494,6 +501,7 @@ async function main(): Promise<void> {
                 cacheHit:       outcome.cacheHit,
                 fieldsRecovered: applied.appliedFields,
                 conflicts:      applied.conflicts,
+                blockingConflicts: applied.blockingConflicts,
               });
 
               await auditWriter.write({
@@ -511,6 +519,8 @@ async function main(): Promise<void> {
                 routingReasons: quality.reasons,
                 fieldsRecovered: applied.appliedFields,
                 conflicts:  aiConflicts,
+                blockingConflicts: applied.blockingConflicts,
+                cosmeticConflicts: applied.cosmeticConflicts,
                 invalidFields: outcome.invalidFields,
                 violations: outcome.violations,
                 inputTokens:  outcome.inputTokens,
@@ -559,11 +569,16 @@ async function main(): Promise<void> {
 
         // Konflik antara extractor dan Gemini → arahkan ke review.
         // Hanya mode `active`: di shadow/disabled hasil final harus identik baseline.
-        if (aiConflictsAffectStatus(config.gemini.mode, aiConflicts) && validation.status === "accepted") {
+        // Hanya konflik BLOCKING yang menjatuhkan status; konflik kosmetik
+        // (beda format nomor, judul superset) hanya dicatat (T-5).
+        if (
+          aiConflictsAffectStatus(config.gemini.mode, { blockingConflicts: aiBlockingConflicts }) &&
+          validation.status === "accepted"
+        ) {
           validation.status = "review";
           validation.reasons = [
             ...validation.reasons,
-            `Konflik AI: ${aiConflicts.join("; ")}`,
+            `Konflik AI: ${aiBlockingConflicts.join("; ")}`,
           ];
         }
 
@@ -575,7 +590,29 @@ async function main(): Promise<void> {
           reasons:  validation.reasons,
         });
 
-          //  Deduplikasi 
+        //  Deduplikasi dalam run (T-7): poster identik dari channel berbeda.
+        // Berlaku untuk semua status, bukan hanya `accepted` — posting kembar
+        // tidak perlu dua kali masuk antrean kurasi.
+        const identity = postingIdentity({
+          jobTitle:     normalized.jobTitle,
+          companyName:  normalized.companyName,
+          locationCity: normalized.locationCity,
+          applyContact: normalized.applyContact,
+        });
+        const duplicate = runDuplicates.register(
+          identity,
+          `${channel.username}:${unit.primary.messageId}`
+        );
+        if (duplicate.isDuplicate) {
+          msgLog.debug("orchestrator", "Duplikat dalam run, dilewati.", {
+            duplicateOf: duplicate.duplicateOf,
+          });
+          counters.duplicates++;
+          lastSuccessfulId = unit.lastMessageId;
+          continue;
+        }
+
+          //  Deduplikasi
         if (validation.status === "accepted") {
           if (!normalized.jobTitle || !normalized.category) {
             validation.status = "review" as typeof validation.status;
@@ -679,6 +716,15 @@ async function main(): Promise<void> {
       } catch (err) {
         chLog.error("orchestrator", "Gagal simpan checkpoint.", err);
         // Data tetap ditulis ke CSV — hanya checkpoint yang gagal
+      }
+    } else if (checkpoint.has(channel.username)) {
+      // Channel tanpa pesan baru: perbarui `updatedAt` supaya tidak terlihat
+      // tertinggal di tanggal pesan terakhir (C4).
+      try {
+        checkpoint.touch(channel.username);
+        await checkpoint.save();
+      } catch (err) {
+        chLog.error("orchestrator", "Gagal memperbarui timestamp checkpoint.", err);
       }
     }
   } // end for activeChannels

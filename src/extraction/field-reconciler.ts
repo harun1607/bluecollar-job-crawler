@@ -20,7 +20,7 @@
 
 import type { ExtractedJob } from "../extractor.ts";
 import type { GeminiExtraction } from "../ai/gemini-types.ts";
-import type { ReconciliationResult } from "./extraction-types.ts";
+import type { ReconciliationResult, ConflictSeverity } from "./extraction-types.ts";
 import { isValueSupportedByText } from "../ai/gemini-response-validator.ts";
 
 /** Samakan bentuk nilai sebelum dibandingkan (tanpa tanda baca). */
@@ -39,6 +39,120 @@ function sameValue(a: unknown, b: unknown): boolean {
   return normalizeForCompare(a) === normalizeForCompare(b);
 }
 
+/**
+ * Field inti: selisih pada field ini mengubah isi lowongan yang dipublikasikan,
+ * jadi konfliknya blocking (menurunkan status ke review).
+ */
+const CORE_FIELDS = new Set([
+  "jobTitle", "category", "salaryMin", "salaryMax", "locationCity",
+]);
+
+/**
+ * Apakah satu nilai memuat nilai lain (superset / sub-set)?
+ *
+ * Dicek pada level kata, bukan karakter: "Kemasan" tidak dianggap memuat
+ * "Mask". Contoh konflik kosmetik: judul extractor "Direct Sales" vs Gemini
+ * "Direct Sales / Sales Promotor / Sales Marketing".
+ */
+function containsWords(container: unknown, contained: unknown): boolean {
+  const words = (value: unknown): string[] =>
+    normalizeForCompare(value).split(" ").filter(Boolean);
+
+  const a = words(container);
+  const b = words(contained);
+  if (a.length === 0 || b.length === 0) return false;
+
+  const isSubsequence = (small: string[], large: string[]): boolean => {
+    let index = 0;
+    for (const word of large) {
+      if (word === small[index]) index++;
+      if (index === small.length) return true;
+    }
+    return false;
+  };
+
+  return isSubsequence(b, a) || isSubsequence(a, b);
+}
+
+/** Normalisasi nomor telepon ke format digits Indonesia ("62..."). */
+function normalizeContactDigits(value: unknown): string {
+  const digits = String(value ?? "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("62")) return digits;
+  if (digits.startsWith("0")) return `62${digits.slice(1)}`;
+  return digits;
+}
+
+/**
+ * Pecah nilai kontak jadi komponennya (email + nomor telepon).
+ *
+ * Dipakai untuk membedakan "kontak berbeda" (blocking) dari "kontak sama
+ * tapi lebih lengkap" (cosmetic). Poster sering mencantumkan email DAN
+ * telepon, sementara extractor hanya menangkap salah satunya.
+ */
+function parseContactComponents(value: unknown): { emails: string[]; phones: string[] } {
+  const text = String(value ?? "");
+  const emails = (text.match(/[\w.+-]+@[\w-]+\.[\w.-]+/g) ?? [])
+    .map((e) => e.toLowerCase());
+
+  // Nomor telepon: rentetan digit minimal 8 karakter.
+  const phones = (text.match(/\d[\d\s-]{6,}\d/g) ?? [])
+    .map((p) => normalizeContactDigits(p))
+    .filter((p) => p !== "");
+
+  return { emails, phones };
+}
+
+/**
+ * Apakah `subset` tidak menambah komponen baru di luar `superset`.
+ *
+ * Kumpulan kosong dianggap tidak menambah apa pun: extractor yang hanya punya
+ * email, sedangkan Gemini punya email + telepon, bukan kontak yang berbeda.
+ */
+function addsNothingNew(subset: string[], superset: string[]): boolean {
+  return subset.every((item) => superset.includes(item));
+}
+
+/**
+ * Klasifikasi konflik: blocking atau kosmetik (T-5).
+ *
+ * - Blocking   : field inti dengan selisih yang bukan 단순 superset, satuan
+ *                gaji yang berbeda (bulan vs hari), atau kontak yang berbeda.
+ * - Kosmetik   : nomor HP beda format, title superset, dan field non-inti.
+ *
+ * Hanya konflik blocking yang boleh menurunkan status posting ke review
+ * (lihat src/extraction/apply-ai-result.ts).
+ */
+export function classifyConflictSeverity(
+  key: string,
+  extractorValue: unknown,
+  geminiValue: unknown
+): ConflictSeverity {
+  if (key === "salaryPeriod") return "blocking";
+
+  if (key === "applyContact") {
+    const a = normalizeContactDigits(extractorValue);
+    const b = normalizeContactDigits(geminiValue);
+    if (a && b && a === b) return "cosmetic";
+
+    // Kontak sama, tapi salah satu pihak lebih lengkap (extractor hanya email,
+    // Gemini email + telepon) → bukan konflik blocking.
+    const ca = parseContactComponents(extractorValue);
+    const cb = parseContactComponents(geminiValue);
+    const aAddsNothing = addsNothingNew(ca.emails, cb.emails)
+      && addsNothingNew(ca.phones, cb.phones);
+    const bAddsNothing = addsNothingNew(cb.emails, ca.emails)
+      && addsNothingNew(cb.phones, ca.phones);
+    if (aAddsNothing || bAddsNothing) return "cosmetic";
+
+    return "blocking";
+  }
+
+  if (!CORE_FIELDS.has(key)) return "cosmetic";
+
+  return containsWords(extractorValue, geminiValue) ? "cosmetic" : "blocking";
+}
+
 function display(value: unknown): string {
   if (value === null || value === undefined) return "kosong";
   return String(value);
@@ -52,6 +166,8 @@ export function reconcileFields(
 ): ReconciliationResult {
   const job: ExtractedJob = { ...extracted };
   const conflicts: string[] = [];
+  const blockingConflicts: string[] = [];
+  const cosmeticConflicts: string[] = [];
   const appliedFields: string[] = [];
   const agreedFields: string[] = [];
 
@@ -91,10 +207,13 @@ export function reconcileFields(
     }
 
     // Berbeda dan tidak bisa dibuktikan salah → conflict, jangan overwrite.
-    conflicts.push(
-      `${key}: extractor="${display(current)}" vs gemini="${display(field.value)}"`
-    );
+    const message = `${key}: extractor="${display(current)}" vs gemini="${display(field.value)}"`;
+    conflicts.push(message);
+
+    const severity = classifyConflictSeverity(key, current, field.value);
+    if (severity === "blocking") blockingConflicts.push(message);
+    else cosmeticConflicts.push(message);
   }
 
-  return { job, conflicts, appliedFields, agreedFields };
+  return { job, conflicts, blockingConflicts, cosmeticConflicts, appliedFields, agreedFields };
 }

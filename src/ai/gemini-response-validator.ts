@@ -61,6 +61,46 @@ function normalizeText(text: string): string {
     .trim();
 }
 
+/** Pecah teks ternormalisasi menjadi token. */
+function tokenize(text: string): string[] {
+  return normalizeText(text).split(" ").filter((token) => token !== "");
+}
+
+/**
+ * Toleransi fuzzy (Tahap D1): berapa banyak token nilai yang ditemukan di
+ * sumber.
+ *
+ * -model sering menulis ulang baris poster (pemisah `;` vs `\n`) dan OCR
+ * occasionally salah baca satu kata ("bengalaman" vs "pengalaman"). Pencocokan
+ * substring persis menolak nilai yang isinya benar, sehingga field
+ * `requirements` — yang paling butuh AI — justru paling sering dibuang.
+ *
+ * Pencocokan memakai subsequence: token sumber boleh disisipkan di antara
+ * token nilai (baris poster disusun ulang), dan token nilai boleh hilang
+ * (typo OCR), tapi urutan token nilai harus tetap terjaga supaya dua bagian
+ * poster yang tidak berhubungan tidak disambung.
+ */
+const FUZZY_TOKEN_OVERLAP_THRESHOLD = 0.6;
+
+/** Minimal jumlah token nilai sebelum jalur fuzzy dipakai (lihat isSupported). */
+const FUZZY_MIN_TOKENS = 3;
+
+function fuzzyTokenOverlap(value: string, source: string): number {
+  const valueTokens = tokenize(value);
+  if (valueTokens.length === 0) return 0;
+
+  const sourceTokens = tokenize(source);
+  let matched = 0;
+  let cursor = 0;
+  for (const token of valueTokens) {
+    while (cursor < sourceTokens.length && sourceTokens[cursor] !== token) cursor++;
+    if (cursor >= sourceTokens.length) break;
+    matched++;
+    cursor++;
+  }
+  return matched / valueTokens.length;
+}
+
 function digitsOnly(text: string): string {
   return text.replace(/\D+/g, "");
 }
@@ -78,7 +118,17 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 /**
  * Apakah nilai didukung oleh salah satu sumber teks?
- * Untuk angka, bandingkan digit (dilewati pemisah ribuan).
+ *
+ *Empat jalur, dari yang paling ketat:
+ * 1. nilai ada sebagai substring persis di sumber;
+ * 2. evidence ada sebagai substring persis di sumber;
+ * 3. nilai cocok fuzzy (token overlap ≥ 60 %, urutan token terjaga);
+ * 4. evidence cocok fuzzy terhadap sumber.
+ *
+ * Jalur 3–4 dipakai karena model sering menulis ulang baris poster
+ * (pemisah `;` vs baris baru) dan OCR kadang salah baca satu kata.
+ * Tanpa keduanya, field `requirements` — yang paling butuh AI — justru
+ * paling sering dibuang oleh validator.
  */
 function isSupported(
   value: string | number,
@@ -99,6 +149,33 @@ function isSupported(
       const sourceDigits = digitsOnly(source);
       const valueDigits  = digitsOnly(String(value));
       if (valueDigits && sourceDigits.includes(valueDigits)) return true;
+    }
+  }
+
+  // ── Toleransi fuzzy ──────────────────────────────────────────────────────
+  // Nilai pendek (1–2 token) tetap butuh substring persis: kalau tidak, dua
+  // kata yang kebetulan ada di bagian poster berbeda bisa disambung jadi
+  // nilai yang sama sekali tidak ada di sumber.
+  if (tokenize(String(value)).length >= FUZZY_MIN_TOKENS) {
+    for (const source of sources) {
+      if (!source) continue;
+      if (fuzzyTokenOverlap(String(value), source) >= FUZZY_TOKEN_OVERLAP_THRESHOLD) {
+        return true;
+      }
+    }
+  }
+
+  // Evidence adalah kutipan sumber, jadi bisa menopang nilainya. Syaratnya:
+  // nilai itu persis sama dengan evidence (D1: "persis pada string evidence")
+  // dan evidence-nya cocok fuzzy dengan sumber. Tanpa syarat "persis sama",
+  // nilai inferensi model (mis. kategori "konstruksi" dari poster purchasing)
+  // ikut diterima karena evidence-nya memang ada di poster.
+  if (hasEvidence && normalizeText(String(value)) === normalizeText(evidence)) {
+    for (const source of sources) {
+      if (!source) continue;
+      if (fuzzyTokenOverlap(evidence, source) >= FUZZY_TOKEN_OVERLAP_THRESHOLD) {
+        return true;
+      }
     }
   }
 
