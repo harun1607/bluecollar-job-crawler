@@ -20,16 +20,24 @@
  * - membedakan nama brand dari nama posisi.
  *
  * Batas kata dipakai supaya "administrasi" tidak dianggap "admin".
+ *
+ * "content" sengaja tidak ada: kata itu terlalu umum sehingga bullet syarat
+ * berbahasa Inggris ("Develop creative content") ikut terhitung posisi
+ * (temuan run 30 Des 2026). Job title "Content Creator" tetap kena lewat
+ * kata "creator".
  */
 const POSITION_TERM_REGEX =
-  /\b(?:staff|staf|admin|operator|crew|helper|asisten|tenaga|petugas|kasir|cashier|server|supervisor|manager|director|sales|canvasser|canvassing|pramuniaga|spg|spb|promotor|driver|sopir|pengemudi|kurir|therapist|terapis|chef|cook|koki|barista|waiter|waitress|security|satpam|cleaning|janitor|teknisi|technician|mekanik|tukang|mandor|host|akuntan|designer|programmer|apoteker|perawat|ahli|creator|content)\b/i;
+  /\b(?:staff|staf|admin|operator|crew|helper|asisten|tenaga|petugas|kasir|cashier|server|supervisor|manager|director|sales|canvasser|canvassing|pramuniaga|spg|spb|promotor|driver|sopir|pengemudi|kurir|therapist|terapis|chef|cook|koki|barista|waiter|waitress|security|satpam|cleaning|janitor|teknisi|technician|mekanik|tukang|mandor|host|akuntan|designer|programmer|apoteker|perawat|ahli|creator)\b/i;
 
 /**
  * Kata yang menandai baris syarat/benefit/jadwal — bukan daftar posisi.
  * Tanpa filter ini, baris kualifikasi ikut terhitung sebagai posisi.
+ *
+ * "pengalaman" ditulis tanpa batas kata di depan supaya "Berpengalaman"
+ * (run 30 Des 2026) ikut kena.
  */
 const REQUIREMENT_MARKER_REGEX =
-  /\b(?:pengalaman|pendidikan|minimal|minimum|maks|maksimal|max|usia|umur|domisili|gaji|gapok|bonus|benefit|tunjangan|shift|jam\s*kerja|kirim|kirimkan|lamar|hubungi|syarat|kualifikasi|persyaratan|jenis\s*kelamin|pria|wanita|seragam|fasilitas|mampu|memiliki|memahami|menguasai|mahir|terbiasa|disiplin|cekatan|ramah|komunikatif|bertanggung\s*jawab|bersedia)\b/i;
+  /\b(?:ber)?(?:pengalaman|pendidikan|minimal|minimum|maks|maksimal|max|usia|umur|domisili|gaji|gapok|bonus|benefit|tunjangan|shift|jam\s*kerja|kirim|kirimkan|lamar|hubungi|syarat|kualifikasi|persyaratan|jenis\s*kelamin|pria|wanita|seragam|fasilitas|mampu|memiliki|memahami|menguasai|mahir|terbiasa|disiplin|cekatan|ramah|komunikatif|bertanggung\s*jawab|bersedia)\b/i;
 
 /** Normalisasi nilai untuk perbandingan isi (huruf kecil, tanpa tanda baca). */
 function normalizeForCompare(value: string): string {
@@ -84,7 +92,22 @@ export function findPositionList(text: string): string[] {
     positions.push(cleaned);
   }
 
-  return positions;
+  return dropOverlappingPositions(positions);
+}
+
+/**
+ * Buang posisi yang isinya sudah tercakup posisi lain.
+ *
+ * Poster yang menulis "Operator" dan "Operator Produksi" di dua baris
+ * (OCR sering memotong) terhitung dua posisi, padahal cuma satu.
+ */
+function dropOverlappingPositions(positions: string[]): string[] {
+  const keys = positions.map((p) => normalizeForCompare(p));
+
+  return positions.filter((_, i) => {
+    const key = keys[i];
+    return !keys.some((other, j) => j !== i && other !== key && other.includes(key));
+  });
 }
 /**
  * Nama brand yang muncul pada pola "Brand - Posisi" di caption.

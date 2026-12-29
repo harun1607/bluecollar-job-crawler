@@ -261,7 +261,10 @@ function loadGeminiConfig(): GeminiConfig {
   const enabled = optionalEnvBool("GEMINI_ENABLED", false);
 
   const rawMode = process.env.GEMINI_MODE?.trim().toLowerCase();
-  let mode: GeminiMode = "shadow";
+  // Default `active` sejak 30 Des 2026 (Tahap D3). Tidak berbahaya selama
+  // GEMINI_ENABLED=false — integrasi hanya hidup kalau pengguna menyalakannya
+  // sendiri, dan saat itu memang niatnya memakai hasil AI.
+  let mode: GeminiMode = "active";
   if (rawMode === "disabled" || rawMode === "shadow" || rawMode === "active") {
     mode = rawMode;
   } else if (rawMode) {

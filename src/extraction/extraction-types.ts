@@ -31,6 +31,10 @@ export interface QualitySignals {
   missingCoreFields: string[];
   textTooShort:      boolean;
   sourceConflict:    boolean;
+  /** Judul posting tertangkap sebagai nama brand, bukan nama posisi. */
+  brandOnlyTitle:    boolean;
+  /** Poster menawarkan lebih dari satu posisi. */
+  multiPosition:     boolean;
 }
 
 export interface QualityAssessment {

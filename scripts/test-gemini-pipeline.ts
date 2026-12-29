@@ -203,6 +203,46 @@ async function run(): Promise<void> {
     assert.ok(result.reasons.includes("source_conflict"));
   });
 
+  await test("judul brand-only → Gemini dipanggil", () => {
+    // Poster run 28 Des msg 14027: judul tertangkap sebagai nama brand,
+    // posisi sebenarnya ada di baris berikutnya. Ekstraktor tidak bisa
+    // memastikan, tapi Gemini Vision bisa membaca posternya.
+    const posterText = "Dadar Beredar - Crew Outlet - Tangerang";
+    const result = assessQuality({
+      media: [{
+        messageId: 1, mediaId: "m1", filePath: "a.jpg", mimeType: IMAGE_MIME,
+        ocrText: posterText,
+        ocrStatus: "success", ocrConfidence: 90, ocrEngine: "paddle",
+      }],
+      extracted: makeExtracted({ jobTitle: "Dadar Beredar", companyName: null }),
+      telegramText: null,
+      ocrText: posterText,
+      minOcrConfidence: 60,
+      minTextLength: 20,
+    });
+    assert.equal(result.needed, true);
+    assert.ok(result.reasons.includes("brand_only_title"));
+  });
+
+  await test("poster multi-posisi → Gemini dipanggil", () => {
+    // Poster run 28 Des msg 14028: beberapa posisi dalam satu poster.
+    const posterText = "Posisi yang dibuka:\nServer\nCashier\nCook\nKirim lamaran ke WA";
+    const result = assessQuality({
+      media: [{
+        messageId: 1, mediaId: "m1", filePath: "a.jpg", mimeType: IMAGE_MIME,
+        ocrText: posterText,
+        ocrStatus: "success", ocrConfidence: 90, ocrEngine: "paddle",
+      }],
+      extracted: makeExtracted({ jobTitle: "Server" }),
+      telegramText: null,
+      ocrText: posterText,
+      minOcrConfidence: 60,
+      minTextLength: 20,
+    });
+    assert.equal(result.needed, true);
+    assert.ok(result.reasons.includes("multi_position"));
+  });
+
   // ── Validasi respons (TDD §6.7) ─────────────────────────────────────────
 
   const context = {
@@ -829,6 +869,39 @@ async function run(): Promise<void> {
     const err = classifyError(new Error("failed with key AIzaSyABCDEFGHIJKLMNOPQRSTUV"));
     assert.ok(!err.message.includes("AIza"));
     assert.ok(err.message.includes("[REDACTED_API_KEY]"));
+  });
+
+  await test("Retry-After dari provider dibaca", () => {
+    const err = classifyError(Object.assign(
+      new Error('{"error":{"code":429,"details":[{"retryDelay":"27s"}]}}'),
+      { status: 429 }
+    ));
+    assert.equal(err.category, "rate_limit");
+    assert.equal(err.retryAfterMs, 27_000);
+  });
+
+  await test("Retry-After juga dibaca dari Retry-After header", () => {
+    const err = classifyError(Object.assign(
+      new Error("Too Many Requests — Retry-After: 12 seconds"),
+      { status: 429 }
+    ));
+    assert.equal(err.retryAfterMs, 12_000);
+  });
+
+  await test("429 kuota harian habis → tidak boleh retry", () => {
+    const err = classifyError(Object.assign(
+      new Error("You exceeded your current quota, please check your plan and billing details."),
+      { status: 429 }
+    ));
+    assert.equal(err.category, "rate_limit");
+    assert.equal(err.retryable, false);
+  });
+
+  await test("backoff memakai Retry-After, dibatasi batas atas", () => {
+    assert.equal(computeBackoffMs(2000, 1, "rate_limit", 30_000), 30_000);
+    assert.equal(computeBackoffMs(2000, 1, "rate_limit"), 2000);
+    assert.equal(computeBackoffMs(2000, 3, "provider_unavailable"), 10_000);
+    assert.equal(computeBackoffMs(2000, 5, "provider_unavailable", 300_000), 60_000);
   });
 
   // ── Service: mode, quota guard, fallback, cache (TDD §5.3, §11.4, §13.3) ─

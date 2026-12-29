@@ -7,6 +7,8 @@
 
 import { extractJobInfo } from "../extractor.ts";
 import type { ExtractedJob } from "../extractor.ts";
+import { combineTexts } from "../media/text-combiner.ts";
+import { findPositionList, isBrandOnlyTitle } from "../posting-signals.ts";
 import type {
   ProcessedMedia,
   QualityAssessment,
@@ -26,6 +28,13 @@ export interface QualityInput {
 
 /** Field inti lowongan — kalau kosong, hasil awal belum cukup. */
 const CORE_FIELDS = ["jobTitle", "category"] as const;
+
+/**
+ * Batas atas jumlah posisi yang dianggap daftar posisi nyata.
+ * Di atas angka ini hasil `findPositionList` dianggap noise, sama seperti
+ * di `pickMultiPositionTitle` (src/extractor.ts).
+ */
+const MAX_POSITION_LIST = 6;
 
 /**
  * Sinyal konflik sumber: caption dan OCR sama-sama menyebut kategori
@@ -75,6 +84,16 @@ export function assessQuality(input: QualityInput): QualityAssessment {
   const textTooShort = combinedLength < input.minTextLength;
   const sourceConflict = detectSourceConflict(telegramText, ocrText);
 
+  // Sinyal dari validator (B3/B4): judul yang tertangkap sebagai nama brand,
+  // dan poster yang menawarkan beberapa posisi. Rules ekstraksi tidak bisa
+  // memastikan kasus ini, tapi Gemini Vision bisa membaca posternya langsung.
+  // Run 28 Des: msg 14027 dan 14028 di-skip quality gate dengan alasan
+  // kosong justru karena dua masalah ini tidak masuk sebagai sinyal.
+  const fullText = combineTexts(telegramText, ocrText)?.text ?? "";
+  const positions = findPositionList(fullText);
+  const brandOnlyTitle = isBrandOnlyTitle(fullText, extracted.jobTitle);
+  const multiPosition = positions.length > 1 && positions.length <= MAX_POSITION_LIST;
+
   const signals: QualitySignals = {
     hasValidImage,
     ocrFailed,
@@ -83,6 +102,8 @@ export function assessQuality(input: QualityInput): QualityAssessment {
     missingCoreFields,
     textTooShort,
     sourceConflict,
+    brandOnlyTitle,
+    multiPosition,
   };
 
   const reasons: string[] = [];
@@ -94,6 +115,8 @@ export function assessQuality(input: QualityInput): QualityAssessment {
   }
   if (textTooShort)   reasons.push("text_too_short");
   if (sourceConflict) reasons.push("source_conflict");
+  if (brandOnlyTitle) reasons.push("brand_only_title");
+  if (multiPosition)  reasons.push("multi_position");
 
   // Syarat mutlak: harus ada gambar valid yang bisa dibaca model.
   const needed = hasValidImage && reasons.length > 0;

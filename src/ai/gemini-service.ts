@@ -140,10 +140,36 @@ class GeminiUsageTracker {
 /** Module name untuk field `module` pada log terstruktur. */
 const AI_MODULE = "ai/gemini-service";
 
+/**
+ * Batas atas jeda retry. Tanpa batas ini, satu Retry-After yang panjang
+ * bisa menggantung seluruh run crawl.
+ */
+export const MAX_BACKOFF_MS = 60_000;
+
+/**
+ * Hitung jeda sebelum mencoba lagi.
+ *
+ * Mengikuti Exponential Backoff + jitter, dengan dua penyesuaian:
+ * - `provider_unavailable` (503) diberi jeda minimum 10 detik.
+ * - `retryAfterMs` dari provider dipakai kalau ada (Retry-After / retryDelay).
+ */
+export function computeBackoffMs(
+  baseDelayMs: number,
+  attempt: number,
+  category?: GeminiErrorCategory,
+  retryAfterMs?: number
+): number {
+  const base = baseDelayMs * Math.pow(2, attempt - 1);
+  const floor = category === "provider_unavailable" ? 10_000 : 0;
+  return Math.min(Math.max(base, floor, retryAfterMs ?? 0), MAX_BACKOFF_MS);
+}
+
 export class GeminiService {
   private requestsThisRun = 0;
   private consecutiveFailures = 0;
   private circuitOpen = false;
+  /** Kuota provider habis — request berikutnya di skip sampai proses berikutnya. */
+  private providerQuotaExhausted = false;
 
   constructor(
     private readonly config: GeminiServiceConfig,
@@ -188,6 +214,13 @@ export class GeminiService {
         consecutiveFailures: this.consecutiveFailures,
       });
       return { status: "skipped", reason: "ai_skipped_circuit_open", cacheHit: false };
+    }
+
+    if (this.providerQuotaExhausted) {
+      this.logger?.info(AI_MODULE, "Kuota provider habis — request dilewati.", {
+        reason: "ai_skipped_provider_quota",
+      });
+      return { status: "skipped", reason: "ai_skipped_provider_quota", cacheHit: false };
     }
 
     if (this.config.maxRequestsPerRun > 0 &&
@@ -358,6 +391,15 @@ export class GeminiService {
       } catch (err) {
         const error = classifyError(err);
 
+        // Kuota provider habis dan tidak akan berubah dengan mencoba lagi.
+        // Hentikan request berikutnya di run ini supaya kuota tidak terkuras.
+        if (error.category === "rate_limit" && !error.retryable) {
+          this.providerQuotaExhausted = true;
+          this.logger?.error(AI_MODULE, "Kuota provider habis — request berikutnya dilewati.", error, {
+            errorCode: error.category,
+          });
+        }
+
         if (error.retryable && attempt <= this.config.maxRetries) {
           this.logger?.warn(AI_MODULE, "Request Gemini gagal — dicoba ulang.", {
             attempt,
@@ -365,7 +407,7 @@ export class GeminiService {
             errorCode:  error.category,
             retryable:  error.retryable,
           });
-          await this.backoff(attempt, error.category);
+          await this.backoff(attempt, error.category, error.retryAfterMs);
           continue;
         }
 
@@ -430,10 +472,17 @@ export class GeminiService {
    * Untuk error provider (503 "high demand") jeda minimum lebih panjang —
    * error kapasitas biasanya butuh beberapa detik untuk mereda.
    */
-  private async backoff(attempt: number, category?: GeminiErrorCategory): Promise<void> {
-    const base = this.config.retryBaseDelayMs * Math.pow(2, attempt - 1);
-    const floor = category === "provider_unavailable" ? 10_000 : 0;
-    const wait = Math.max(base, floor);
+  private async backoff(
+    attempt: number,
+    category?: GeminiErrorCategory,
+    retryAfterMs?: number
+  ): Promise<void> {
+    const wait = computeBackoffMs(
+      this.config.retryBaseDelayMs,
+      attempt,
+      category,
+      retryAfterMs
+    );
     const jitter = Math.floor(Math.random() * Math.max(1, wait * 0.5));
     await new Promise((r) => setTimeout(r, wait + jitter));
   }
