@@ -14,9 +14,12 @@ import type { RawTelegramMessage } from "./sources/telegram.ts";
 import { extractJobInfo }      from "./extractor.ts";
 import { normalizeJob }        from "./normalizer.ts";
 import { validateJob, statusLabel } from "./validator.ts";
-import { writeJobPostingsCsv } from "./csv.ts";
+import { writeJobPostingsCsv, writeStagedPostingsCsv } from "./csv.ts";
 import { dedupeHash }          from "./job-posting.ts";
 import type { JobPosting }     from "./job-posting.ts";
+import type { StagedPosting }  from "./job-posting.ts";
+import { buildStagedPosting }  from "./staging.ts";
+import { closeDb, finishCrawlRun, insertJobPosting, isDbEnabled, startCrawlRun } from "./db.ts";
 import type { ExecutionSummary, MessageLogger } from "./logger.ts";
 import "dotenv/config"; //untuk mengambil env
 import { MediaDownloader }   from "./media/media-downloader.ts";
@@ -44,6 +47,12 @@ import { unlinkSync }   from "node:fs";
 import { acquireLock, releaseLock, DEFAULT_LOCK_FILE } from "./crawler-lock.ts";
 
 const LOCK_FILE = DEFAULT_LOCK_FILE;
+/**
+ * ID crawl run yang sedang berjalan. Disimpan di level modul supaya handler
+ * error tak tertangani bisa menutup run dengan status `failed` — kalau tidak,
+ * run menggantung di status `running` sampai worker memulihkannya.
+ */
+let activeCrawlRunId: number | null = null;
 /** Simpan checkpoint setiap N pesan berhasil diproses. */
 const CHECKPOINT_SAVE_INTERVAL =
   parseInt(process.env.CHECKPOINT_SAVE_INTERVAL ?? "10", 10);
@@ -162,6 +171,19 @@ async function processMediaForMessage(
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
+
+/**
+ * Flag CLI untuk keluaran CSV.
+ *
+ * Default: CSV tetap ditulis (lowongan + antrean kurasi), supaya tidak ada
+ * output harian yang hilang. Setelah CMS siap, CSV jadi opsional:
+ *   npm run crawl -- --no-csv   -> CSV dimatikan, hanya PostgreSQL
+ *   npm run crawl -- --csv      -> CSV dipaksa (perilaku default, eksplisit)
+ */
+function isCsvEnabled(): boolean {
+  if (process.argv.includes("--no-csv")) return false;
+  return true;
+}
 
 async function main(): Promise<void> {
   //  Lock 
@@ -332,6 +354,24 @@ async function main(): Promise<void> {
 
   // Tampung hasil accepted untuk ditulis ke CSV
   const acceptedRows: JobPosting[] = [];
+
+  // Persistensi staging (Tahap E): baris untuk tabel raw_job_postings.
+  // acceptedRows -> CSV lowongan, stagedRows -> DB, reviewCsvRows -> CSV antrean kurasi.
+  const stagedRows: StagedPosting[] = [];
+  const reviewCsvRows: StagedPosting[] = [];
+
+  // Crawl run dicatat di tabel crawl_runs kalau DATABASE_URL diisi.
+  const dbEnabled = isDbEnabled();
+  let crawlRunId: number | null = null;
+  if (dbEnabled) {
+    try {
+      crawlRunId = await startCrawlRun("telegram");
+      activeCrawlRunId = crawlRunId;
+      log.info("orchestrator", "Crawl run dicatat di database.", { crawlRunId });
+    } catch (err) {
+      log.error("orchestrator", "Gagal membuat crawl_run — persistensi DB dilewati, crawl lanjut.", err);
+    }
+  }
 
   // Deduplikasi dalam run: poster identik dari channel berbeda dihitung satu
   // kali (T-7). Penyimpanannya di memori, hanya berlaku untuk run ini.
@@ -656,20 +696,50 @@ async function main(): Promise<void> {
 
             acceptedRows.push(posting);
             counters.accepted++;
+
+            // Baris accepted juga masuk staging: kurator tetap yang memutuskan
+            // lowongan mana yang layak tayang.
+            stagedRows.push({
+              ...posting,
+              review_status:  "pending",
+              review_reasons: validation.reasons,
+            });
           }
         }
 
+        const stagingMeta = {
+          sourceUrl:  unit.primary.sourceUrl,
+          messageId:  unit.primary.messageId,
+          messageDate: unit.primary.messageDate,
+        };
+
         if (validation.status === "review") {
-        counters.review++;
-        chLog.info("orchestrator", "Masuk review.", {
-          messageId:   unit.primary.messageId,
-          reasons:     validation.reasons,
-          textPreview: text.slice(0, 300),
-        });
-      }
+          counters.review++;
+          chLog.info("orchestrator", "Masuk review.", {
+            messageId: unit.primary.messageId,
+            reasons:   validation.reasons,
+            // Teks mentah tidak boleh masuk log (aturan privasi).
+          });
+
+          const staged = buildStagedPosting(normalized, stagingMeta, "review", validation.reasons);
+          stagedRows.push(staged);
+          reviewCsvRows.push(staged);
+        }
 
         if (validation.status === "rejected") {
           counters.rejected++;
+          // Alasan rejected dicatat di log (E3) supaya posting yang ditolak
+          // bisa ditelusuri tanpa harus parses file output.
+          chLog.info("orchestrator", "Ditolak validator.", {
+            messageId: unit.primary.messageId,
+            reasons:   validation.reasons,
+          });
+
+          // Rejected tidak masuk database (antrean kurator tidak perlu menampung
+          // posting yang sudah ditolak), tapi tetap ditulis ke CSV review.
+          reviewCsvRows.push(
+            buildStagedPosting(normalized, stagingMeta, "rejected", validation.reasons)
+          );
         }
 
         lastSuccessfulId = unit.lastMessageId;
@@ -732,8 +802,12 @@ async function main(): Promise<void> {
   //  Disconnect Telegram 
   await collector.disconnect();
 
-  //  Tulis CSV 
-  if (acceptedRows.length > 0) {
+  //  Tulis CSV
+  const csvEnabled = isCsvEnabled();
+  if (!csvEnabled) {
+    log.info("orchestrator", "CSV dimatikan (--no-csv) — hasil hanya disimpan ke database.");
+  }
+  if (csvEnabled && acceptedRows.length > 0) {
     const date      = startTime.toISOString().slice(0, 10).replace(/-/g, "");
     const outputPath = `${config.storage.csvOutputDir}/jobs-${date}.csv`;
 
@@ -745,8 +819,46 @@ async function main(): Promise<void> {
     } catch (err) {
       log.error("orchestrator", "Gagal tulis CSV.", err);
     }
-  } else {
+  } else if (csvEnabled) {
     log.info("orchestrator", "Tidak ada data accepted — CSV tidak dibuat.");
+  }
+
+  //  Tulis CSV antrean kurasi (review + rejected)
+  if (csvEnabled && reviewCsvRows.length > 0) {
+    const date      = startTime.toISOString().slice(0, 10).replace(/-/g, "");
+    const reviewPath = `${config.storage.csvOutputDir}/jobs-${date}-review.csv`;
+
+    try {
+      const writtenPath = await writeStagedPostingsCsv(reviewCsvRows, reviewPath);
+      log.info("orchestrator", `CSV review ditulis: ${writtenPath}`, {
+        rowCount: reviewCsvRows.length,
+      });
+    } catch (err) {
+      log.error("orchestrator", "Gagal tulis CSV review.", err);
+    }
+  }
+
+  //  Simpan staging ke database (Tahap E)
+  let itemsNew = 0;
+  let itemsDuplicate = 0;
+  if (dbEnabled && crawlRunId !== null && stagedRows.length > 0) {
+    for (const row of stagedRows) {
+      try {
+        // `insertJobPosting` mengembalikan false bila dedupe_hash sudah ada,
+        // jadi jumlah baru/duplikat dihitung dari hasil insert yang sebenarnya.
+        if (await insertJobPosting(row, crawlRunId)) itemsNew++;
+        else itemsDuplicate++;
+      } catch (err) {
+        log.error("orchestrator", "Gagal menyimpan baris staging.", err, {
+          sourcePostId: row.source_post_id,
+        });
+      }
+    }
+    log.info("orchestrator", "Staging disimpan ke database.", {
+      persisted: itemsNew,
+      duplicates: itemsDuplicate,
+      total: stagedRows.length,
+    });
   }
 
     //  Flush deduplicator
@@ -788,6 +900,31 @@ async function main(): Promise<void> {
 
   log.summary(summary);
 
+  //  Tutup crawl run di database (status terminal + angka item)
+  if (crawlRunId !== null) {
+    try {
+      await finishCrawlRun(crawlRunId, {
+        status:        hasError ? "failed" : "success",
+        itemsFound:    counters.messagesProcessed,
+        itemsNew:      itemsNew,
+        itemsDuplicate: itemsDuplicate + counters.duplicates,
+        // Pesan error ke user tidak boleh membocorkan detail internal,
+        // jadi yang disimpan hanya ringkasan jumlah kegagalan.
+        errorMessage:  hasError ? `${counters.failed} unit gagal diproses` : undefined,
+      });
+      log.info("orchestrator", "Crawl run ditutup.", { crawlRunId, status: summary.status });
+    } catch (err) {
+      log.error("orchestrator", "Gagal menutup crawl_run.", err, { crawlRunId });
+    }
+  }
+
+  //  Tutup koneksi database sebelum proses keluar
+  try {
+    await closeDb();
+  } catch (err) {
+    log.error("orchestrator", "Gagal menutup koneksi database.", err);
+  }
+
   // Print ringkasan ke console agar mudah dibaca
   console.log("\n Ringkasan Eksekusi ");
   console.log(`  Channel diproses : ${counters.channelsProcessed}`);
@@ -812,9 +949,31 @@ async function main(): Promise<void> {
   process.exit(hasError ? 1 : 0);
 }
 
-//  Run 
+//  Run
 main().catch(async (err) => {
   console.error("[orchestrator] Error tidak tertangani:", err);
+
+  // Tutup crawl run yang masih menggantung sebagai `failed`.
+  if (activeCrawlRunId !== null) {
+    try {
+      await finishCrawlRun(activeCrawlRunId, {
+        status:        "failed",
+        itemsFound:    0,
+        itemsNew:      0,
+        itemsDuplicate: 0,
+        errorMessage:  "Proses crawl berhenti karena error tak tertangani.",
+      });
+    } catch (dbErr) {
+      console.error("[orchestrator] Gagal menutup crawl_run:", dbErr);
+    }
+  }
+
+  try {
+    await closeDb();
+  } catch (dbErr) {
+    console.error("[orchestrator] Gagal menutup koneksi database:", dbErr);
+  }
+
   await releaseLock();
   process.exit(1);
 });

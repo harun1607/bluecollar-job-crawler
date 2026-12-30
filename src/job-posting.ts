@@ -32,6 +32,12 @@ export interface JobPosting {
 }
 
 /**
+ * Status antrean kurasi untuk baris staging. Sesuai kolom `review_status`
+ * di db/schema.sql. `pending` = menunggu kurator, `invalid` = ditolak validator.
+ */
+export type ReviewStatus = "pending" | "invalid";
+
+/**
  * Baris untuk tabel staging raw_job_postings. Sama dengan JobPosting, tetapi title dan category
  * boleh kosong (data yang perlu dilengkapi kurator) dan membawa alasan pemeriksaan.
  * JobPosting tetap dipakai untuk CSV karena kontrak CSV mewajibkan keduanya.
@@ -39,6 +45,7 @@ export interface JobPosting {
 export interface StagedPosting extends Omit<JobPosting, "title" | "category"> {
   title: string | null;
   category: Category | null;
+  review_status: ReviewStatus;
   review_reasons?: string[];
 }
 
@@ -46,6 +53,14 @@ export const CSV_COLUMNS: (keyof JobPosting)[] = [
   "source", "source_url", "source_post_id", "dedupe_hash", "title", "company_name", "category",
   "employment_type", "location_city", "location_province", "salary_min", "salary_max", "salary_period",
   "requirements", "apply_contact", "raw_text", "posted_at", "crawled_at",
+];
+
+/**
+ * Kolom CSV untuk baris staging. Sama seperti CSV_COLUMNS, ditambah status dan
+ * alasan kurasi supaya reviewer bisa tahu kenapa posting masuk antrean.
+ */
+export const STAGED_CSV_COLUMNS: (keyof StagedPosting)[] = [
+  ...CSV_COLUMNS, "review_status", "review_reasons",
 ];
 
 /**

@@ -20,9 +20,9 @@ Kalau diekspor ke CSV: UTF-8, pemisah koma, baris pertama header, nilai kosong d
 | `source_url` | ya | `https://t.me/lokerjakarta/1234` | Link ke postingan asli |
 | `source_post_id` | tidak | `1234` | ID postingan di sumbernya, kalau ada |
 | `dedupe_hash` | ya | `3f5a...` (64 karakter) | SHA-256 dari `source`, `title`, `company_name`, `location_city` yang sudah dinormalisasi (huruf kecil, spasi dirapikan). Dipakai untuk menolak data ganda. |
-| `title` | ya | `Driver Pengiriman` | Posisi yang dicari |
+| `title` | tidak (staging) | `Driver Pengiriman` | Posisi yang dicari. Di staging boleh kosong supaya posting yang belum lengkap tetap masuk antrean kurasi. Di `job_posts` tetap wajib. |
 | `company_name` | tidak | `PT Contoh Logistik` | Kosongkan kalau tidak disebut |
-| `category` | ya | `driver` | Lihat daftar kategori di bawah |
+| `category` | tidak (staging) | `driver` | Lihat daftar kategori di bawah. Di staging boleh kosong; di `job_posts` tetap wajib. |
 | `employment_type` | tidak | `full_time` | `full_time`, `part_time`, `contract`, `daily`, `freelance` |
 | `location_city` | tidak | `Jakarta Timur` | Nama kota/kabupaten |
 | `location_province` | tidak | `DKI Jakarta` | Nama provinsi |
@@ -34,6 +34,20 @@ Kalau diekspor ke CSV: UTF-8, pemisah koma, baris pertama header, nilai kosong d
 | `raw_text` | ya | teks asli postingan | Disimpan apa adanya untuk dicek ulang di CMS |
 | `posted_at` | tidak | `2026-11-20T08:00:00+07:00` | Waktu posting, ISO 8601 |
 | `crawled_at` | ya | `2026-11-24T10:15:00+07:00` | Waktu data diambil, ISO 8601 |
+
+Kolom tambahan di tabel staging yang tidak ikut ke CSV lowongan:
+
+| Kolom | Wajib | Keterangan |
+|---|---|---|
+| `id` | ya | Primary key |
+| `crawl_run_id` | tidak | Menunjuk `crawl_runs.id` untuk run yang menghasilkan baris ini. Diisi crawler. |
+| `review_status` | ya | Status antrean kurasi: `pending` (menunggu kurator, diisi crawler), `valid` (sudah jadi `job_posts`), `duplicate`, `invalid`, `expired` (diisi CMS). |
+| `review_reasons` | tidak | Array teks alasan kenapa posting masuk antrean (misalnya "Judul tidak ditemukan"). Diisi crawler, dibaca kurator. |
+| `reviewed_at` | tidak | Waktu posting dikurasi. Diisi CMS. |
+| `job_post_id` | tidak | `job_posts.id` hasil kurasi. Diisi CMS. |
+| `created_at`, `updated_at` | ya | Default `now()` |
+
+CSV antrean kurasi (`jobs-YYYYMMDD-review.csv`) memakai kolom CSV lowongan ditambah `review_status` dan `review_reasons` (alasan digabung dengan `; `).
 
 ## Kategori blue-collar
 

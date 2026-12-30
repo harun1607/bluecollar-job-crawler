@@ -20,7 +20,7 @@ import {
   GeminiRegistry,
   hashBytes,
 } from "../src/ai/gemini-registry.ts";
-import { GeminiService, GeminiUsageTracker } from "../src/ai/gemini-service.ts";
+import { GeminiService, GeminiUsageTracker, computeBackoffMs } from "../src/ai/gemini-service.ts";
 import { classifyError, GeminiError } from "../src/ai/gemini-errors.ts";
 import { GEMINI_PROMPT_VERSION, GEMINI_SCHEMA_VERSION } from "../src/ai/gemini-types.ts";
 import type { AiLogger } from "../src/ai/gemini-types.ts";

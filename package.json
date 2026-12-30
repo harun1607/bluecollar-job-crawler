@@ -14,11 +14,12 @@
     "typecheck": "tsc --noEmit",
     "generate-session": "tsx src/session-generator.ts",
     "validate": "npx tsx scripts/validate-extractor.ts",
-    "test": "npm run test:gemini && npm run test:lock && npm run test:extraction && npm run test:post-processing",
+    "test": "npm run test:gemini && npm run test:lock && npm run test:extraction && npm run test:post-processing && npm run test:db",
     "test:gemini": "npx tsx scripts/test-gemini-pipeline.ts",
     "test:lock": "npx tsx scripts/test-crawler-lock.ts",
     "test:extraction": "npx tsx scripts/test-extraction-rules.ts",
     "test:post-processing": "npx tsx scripts/test-post-processing.ts",
+    "test:db": "npx tsx scripts/test-db-staging.ts",
     "benchmark:gemini": "npx tsx scripts/benchmark-gemini.ts",
     "probe:gemini": "npx tsx scripts/probe-gemini.ts"
   },

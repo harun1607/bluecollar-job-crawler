@@ -8,12 +8,17 @@ export interface StagingMeta {
 }
 
 /**
- * Bentuk baris staging untuk postingan berstatus "review" (judul atau kategori belum ditemukan).
+ * Bentuk baris staging untuk posting yang belum lolos validasi (status review/rejected).
+ *
  * Semua field yang berhasil diekstrak tetap dibawa supaya kurator tidak mengisi dari nol.
+ * Baris `review` memakai `review_status` 'pending' (masih menunggu kurator), baris
+ * `rejected` memakai 'invalid' (ditolak validator, tapi tetap disimpan supaya alasannya
+ * bisa ditelusuri).
  */
-export function buildReviewPosting(
+export function buildStagedPosting(
   normalized: NormalizedJob,
   meta: StagingMeta,
+  status: "review" | "rejected",
   reasons: string[],
 ): StagedPosting {
   return {
@@ -35,6 +40,7 @@ export function buildReviewPosting(
     raw_text:          normalized.normalizedText,
     posted_at:         meta.messageDate.toISOString(),
     crawled_at:        new Date().toISOString(),
+    review_status:     status === "rejected" ? "invalid" : "pending",
     review_reasons:    reasons,
   };
 }

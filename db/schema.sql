@@ -226,6 +226,18 @@ CREATE TABLE IF NOT EXISTS raw_job_postings (
 -- Untuk database yang dibuat dari versi skema sebelumnya (belum punya job_post_id).
 ALTER TABLE raw_job_postings ADD COLUMN IF NOT EXISTS job_post_id BIGINT REFERENCES job_posts (id);
 
+-- Alasan kenapa posting masuk antrean kurasi (dipisi crawler saat menulis baris staging).
+-- Dipisah dari review_status supaya status tetap satu kata untuk mesin, sementara
+-- alasan disimpan lengkap untuk dibaca kurator.
+ALTER TABLE raw_job_postings ADD COLUMN IF NOT EXISTS review_reasons TEXT[];
+
+-- Lapisan staging boleh menyimpan posting yang belum lengkap: inilah gunanya
+-- antrean kurasi. Postingan tanpa judul atau tanpa kategori harus tetap tersimpan
+-- supaya kurator bisa melengkapinya, bukan hilang.
+-- Lapisan publikasi (job_posts) TIDAK ikut dilonggarkan — judul dan kategori tetap wajib di sana.
+ALTER TABLE raw_job_postings ALTER COLUMN title    DROP NOT NULL;
+ALTER TABLE raw_job_postings ALTER COLUMN category DROP NOT NULL;
+
 CREATE INDEX IF NOT EXISTS raw_job_postings_source_crawled_idx ON raw_job_postings (source, crawled_at DESC);
 CREATE INDEX IF NOT EXISTS raw_job_postings_category_idx       ON raw_job_postings (category);
 CREATE INDEX IF NOT EXISTS raw_job_postings_city_idx           ON raw_job_postings (location_city);

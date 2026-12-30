@@ -156,3 +156,32 @@ Status: Selesai
 
 Satu kegagalan yang tersisa (`hasCompany` sampel #4) adalah edge case â€” domain email yang mirip nama perusahaan, tidak bisa diselesaikan tanpa konteks tambahan.
 
+
+---
+
+#### P8 - Penyimpanan staging ke PostgreSQL (Task 3 checklist mentor)
+
+Kategori: Feature / Database
+
+Permasalahan:
+Orkestrator hanya menulis CSV. Tabel `raw_job_postings` dan `crawl_runs` sudah ada di `db/schema.sql`, tapi tidak pernah diisi, sehingga CMS tidak punya staging untuk dikurasi.
+
+Tindakan:
+- `src/db.ts` - `insertJobPosting()` menulis ke `raw_job_postings` dengan `ON CONFLICT (dedupe_hash) DO NOTHING` dan semua query berparameter. Fungsi menerima `crawlRunId` sehingga tiap baris terhubung ke run yang menghasilkannya.
+- `src/db.ts` - `withTransaction()` untuk pekerjaan multi-langkah; `commit: false` dipakai tes agar data uji dibatalkan dengan ROLLBACK.
+- `src/index.ts` - satu baris `crawl_runs` per eksekusi (`startCrawlRun`), jumlah item baru/duplikat dihitung dari hasil insert yang sebenarnya, run ditutup dengan `finishCrawlRun` (status `success`/`failed`), lalu koneksi ditutup dengan `closeDb()`.
+- `src/index.ts` - error tak tertangani menutup run yang menggantung sebagai `failed` supaya tidak menggantung di status `running`.
+- `src/job-posting.ts`, `src/staging.ts` - tipe `StagedPosting` ditambah `review_status` dan `review_reasons`; `buildStagedPosting()` menangani status `review` dan `rejected`.
+- `src/csv.ts` - `writeStagedPostingsCsv()` menulis antrean kurasi ke `jobs-YYYYMMDD-review.csv`.
+- `db/schema.sql` - kolom `review_reasons` (TEXT[]), dan `title`/`category` di staging boleh NULL. Lapisan publikasi `job_posts` tidak ikut dilonggarkan.
+- `scripts/test-db-staging.ts` - tes integrasi DB (insert valid, duplikat ditolak, posting tanpa judul tersimpan, run ditutup dengan angka benar, kegagalan koneksi). Tes jalan di schema sementara dan dibersihkan otomatis.
+
+Hasil:
+- `npm run typecheck` lulus.
+- `npm run test:lock`, `npm run test:extraction`, `npm run test:post-processing` lulus.
+- `npm run test:db` 5/5 lulus (dijalankan terhadap PostgreSQL lokal).
+
+Catatan:
+- Checklist mentor 3.4 meminta CSV jadi opsional. Done: CSV tetap default (tidak ada output harian yang hilang), flag `npm run crawl -- --no-csv` mematikan keluaran CSV. Setelah CMS siap, default bisa diubah jadi opt-in.
+- `raw_text` tidak lagi ditulis ke log pada cabang "Masuk review" (`textPreview` dihapus) karena melanggar aturan "jangan menulis raw_text ke log".
+- Audit pola worker: TIDAK ada worker yang berganti per poster. Satu proses crawl = satu lock, satu `TelegramClient` (connect sekali, disconnect di akhir), satu `GeminiClient`, dan OCR lewat service HTTP yang hidup terus. Jadi sudah sesuai target "satu worker per sesi crawl". Untuk Task 4 (worker antrean CMS), constrain-nya sama: satu proses worker mengambil antrean dan menjalankan crawl untuk run itu, bukan membuat worker per posting.

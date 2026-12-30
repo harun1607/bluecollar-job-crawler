@@ -53,7 +53,39 @@ npm run crawl       # jalankan semua crawler
 
 `npm run preflight` gagal dengan kode keluar 1 kalau ada prasyarat wajib yang hilang, dan memberi daftar perbaikannya.
 
-Saat ini `npm run crawl` masih menulis `data/output/jobs-YYYYMMDD.csv`. Penyimpanan langsung ke PostgreSQL adalah task "[Crawler] Simpan hasil crawl langsung ke raw_job_postings". Setelah task itu selesai, `npm run crawl` menulis ke database lewat `DATABASE_URL` di `.env`, dan CSV hanya dibuat kalau diminta (misalnya `npm run crawl -- --csv`).
+Saat ini `npm run crawl` menulis hasil ke **PostgreSQL staging** (tabel `raw_job_postings`) lewat `DATABASE_URL` di `.env`, dan setiap eksekusi dicatat di tabel `crawl_runs`. Kalau `DATABASE_URL` kosong, crawler tetap berjalan dan hanya menulis CSV.
+
+Keluaran CSV:
+
+| File | Isi |
+|---|---|
+| `data/output/jobs-YYYYMMDD.csv` | Baris yang lolos validasi (`accepted`). |
+| `data/output/jobs-YYYYMMDD-review.csv` | Antrean kurasi: baris `review` **dan** `rejected`, dengan kolom `review_status` dan `review_reasons`. |
+
+CSV masih ditulis secara default supaya output harian tidak hilang. Setelah CMS siap, CSV bisa dimatikan per eksekusi:
+
+```bash
+npm run crawl -- --no-csv   # hanya PostgreSQL
+```
+
+### Penyimpanan database
+
+| Tabel | Isi | Diisi oleh |
+|---|---|---|
+| `crawl_runs` | Satu baris per eksekusi crawl: status (`running`/`success`/`failed`), jumlah item ditemukan/baru/duplikat, pesan error. | Crawler (otomatis, tiap run) |
+| `raw_job_postings` | Baris staging hasil crawl. `title` dan `category` boleh kosong supaya posting yang belum lengkap tetap masuk antrean kurasi. `review_status` menandai status antrean, `review_reasons` menyimpan alasan kenapa posting perlu dikurasi. | Crawler (staging) → CMS (kurasi) |
+
+Semua query memakai parameter PostgreSQL. Deduplikasi lewat `dedupe_hash` dengan `ON CONFLICT DO NOTHING`, jadi posting yang sama tidak masuk dua kali. Lapisan publikasi (`job_posts`) **tidak** ikut dilonggarkan: judul dan kategori tetap wajib di sana.
+
+Skema resmi ada di [db/schema.sql](db/schema.sql). Di VPS, tabel dibuat oleh admin/mentor dari file itu — akun aplikasi tidak punya hak membuat tabel, jadi crawler tidak menjalankan DDL. Di database lokal, jalankan `psql "$DATABASE_URL" -f db/schema.sql`.
+
+Tes integrasi database:
+
+```bash
+npm run test:db   # butuh DATABASE_URL; tanpa itu tes dilewati (SKIP)
+```
+
+Tes berjalan di schema (namespace) sementara dan dibatalkan dengan `ROLLBACK`, jadi database lokal tidak tertinggal data uji.
 
 Selama belum ada crawler yang terdaftar di `src/index.ts`, hasilnya masih kosong. Contoh data ada di [data/sample/jobs-sample.csv](data/sample/jobs-sample.csv).
 

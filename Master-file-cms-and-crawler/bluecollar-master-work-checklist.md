@@ -757,6 +757,14 @@ pekerjaan, tidak masuk repo) — tabel di bawah berisi riwayatnya.
   2026-12-24   Catatan kerja dipisah    DONE          `Catatan-Kerja/`  `git diff`    `docs/` kembali ke
                ke folder `Catatan-Kerja/`                                  cek link      isi mentor, byte-identik
 
+  2026-12-30   Task 3: staging ke        IN PROGRESS   `src/db.ts`,     `npm run      `npm run
+               PostgreSQL                            `src/index.ts`,  typecheck`,   test:db` 5/5
+               (insert staging, crawl_runs,           `src/staging.ts`, `npm run      lulus di
+               dedupe, status run)                     `src/csv.ts`,    test:lock`,   PostgreSQL
+                                                       `db/schema.sql`  test:extraction, lokal; tes di
+                                                       `scripts/test-   test:post-    schema
+                                                       db-staging.ts`   processing`   sementara
+
   -------------------------------------------------------------------------------------
 
 ## 12. Ringkasan status awal
@@ -783,10 +791,9 @@ dokumen ini dibuat. Perbarui setelah melakukan verifikasi lokal.
   2\. Riset sumber        Belum selesai           Isi
                                                   `docs/sumber-data.md`
 
-  3\. PostgreSQL staging  Modul DB/schema         Integrasikan dan uji
-                          tersedia, integrasi     lokal
-                          orchestrator belum      
-                          terbukti                
+  3\. PostgreSQL staging  Integrasi selesai            Menunggu deploy schema di
+                          (insert staging, crawl_runs,  VPS oleh mentor
+                          dedupe, status run, tes DB)
 
   4\. Worker              Belum ditemukan         Tunggu task 3 dan
                                                   schema antrean mentor
