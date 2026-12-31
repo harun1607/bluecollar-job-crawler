@@ -37,11 +37,15 @@ export function isDbEnabled(): boolean {
 
 // -- crawl_runs --
 
-export async function startCrawlRun(source: string, client?: Queryable): Promise<number> {
+export async function startCrawlRun(
+  source: string,
+  client?: Queryable,
+  startedAt?: Date,
+): Promise<number> {
   const db = client ?? getPool();
   const result = await db.query(
-    "INSERT INTO crawl_runs (source) VALUES ($1) RETURNING id",
-    [source],
+    "INSERT INTO crawl_runs (source, started_at) VALUES ($1, COALESCE($2, now())) RETURNING id",
+    [source, startedAt ?? null],
   );
   return Number(result.rows[0].id);
 }
@@ -71,6 +75,69 @@ export async function finishCrawlRun(
 
 // -- raw_job_postings --
 
+/** Status ketersediaan kolom `review_reasons` di server (dicek sekali per proses). */
+let reviewReasonsAvailable: boolean | null = null;
+
+/** Apakah server menerima baris staging tanpa judul/kategori (dicek sekali per proses). */
+let allowsIncompleteStaging: boolean | null = null;
+
+type ColumnInfo = { column_name: string; is_nullable: string };
+
+async function getStagingColumns(db: Queryable): Promise<ColumnInfo[]> {
+  const res = await db.query<ColumnInfo>(
+    `SELECT column_name, is_nullable FROM information_schema.columns
+      WHERE table_name = 'raw_job_postings'`,
+  );
+  return res.rows;
+}
+
+/**
+ * Cek apakah server sudah punya kolom `review_reasons`.
+ *
+ * Kolom ini ditambahkan lewat migrasi terpisah (lihat db/schema.sql) dan
+ * aplikasi tidak boleh menjalankan DDL di server. Kalau belum ada, crawler
+ * tetap menyimpan baris staging tanpa alasan kurasi, dan pengguna
+ * diperingatkan supaya admin bisa menjalankan migrasinya.
+ */
+async function hasReviewReasonsColumn(db: Queryable): Promise<boolean> {
+  if (reviewReasonsAvailable !== null) return reviewReasonsAvailable;
+
+  const columns = await getStagingColumns(db);
+  reviewReasonsAvailable = columns.some((c) => c.column_name === "review_reasons");
+
+  if (!reviewReasonsAvailable) {
+    console.warn(
+      "[db] Kolom review_reasons belum ada di server — alasan kurasi tidak disimpan. " +
+      "Minta admin menjalankan db/schema.sql terbaru.",
+    );
+  }
+  return reviewReasonsAvailable;
+}
+
+/**
+ * Cek apakah server menerima baris staging tanpa judul/kategori.
+ *
+ * Skema terbaru (`db/schema.sql`) membuat `title` dan `category` di staging
+ * boleh NULL supaya posting yang belum lengkap tetap masuk antrean kurasi.
+ * Server yang belum di-migrate masih memakai NOT NULL.
+ */
+async function serverAllowsIncompleteStaging(db: Queryable): Promise<boolean> {
+  if (allowsIncompleteStaging !== null) return allowsIncompleteStaging;
+
+  const columns = await getStagingColumns(db);
+  const title  = columns.find((c) => c.column_name === "title");
+  const cat    = columns.find((c) => c.column_name === "category");
+  allowsIncompleteStaging = title?.is_nullable === "YES" && cat?.is_nullable === "YES";
+
+  if (!allowsIncompleteStaging) {
+    console.warn(
+      "[db] Server belum menerima baris staging tanpa judul/kategori (kolom masih NOT NULL). " +
+      "Baris review hanya tersimpan di CSV antrean kurasi sampai migrasi dijalankan.",
+    );
+  }
+  return allowsIncompleteStaging;
+}
+
 /**
  * Simpan satu baris ke raw_job_postings.
  *
@@ -84,27 +151,31 @@ export async function insertJobPosting(
   crawlRunId: number | null = null,
   client?: Queryable,
 ): Promise<boolean> {
-  const query = `
-    INSERT INTO raw_job_postings (
-      crawl_run_id, source, source_url, source_post_id, dedupe_hash,
-      title, company_name, category, employment_type,
-      location_city, location_province,
-      salary_min, salary_max, salary_period,
-      requirements, apply_contact, raw_text,
-      posted_at, crawled_at, review_status, review_reasons
-    ) VALUES (
-      $1, $2, $3, $4, $5,
-      $6, $7, $8, $9,
-      $10, $11,
-      $12, $13, $14,
-      $15, $16, $17,
-      $18, $19, $20, $21
-    )
-    ON CONFLICT (dedupe_hash) DO NOTHING
-    RETURNING id;
-  `;
+  const db = client ?? getPool();
 
-  const values = [
+  // Kolom `review_reasons` ditambahkan lewat migrasi terpisah. Kalau server
+  // belum di-migrate, crawler tetap bisa menyimpan staging — hanya alasan
+  // kurasi yang belum tersimpan. Dicek satu kali per proses.
+  const withReasons = await hasReviewReasonsColumn(db);
+
+  // Baris staging boleh tanpa judul/kategori (antrean kurasi). Server lama
+  // masih memakai NOT NULL, jadi baris seperti itu belum bisa disimpan.
+  if ((job.title === null || job.category === null) && !(await serverAllowsIncompleteStaging(db))) {
+    throw new Error(
+      "Server belum menerima baris staging tanpa judul/kategori — " +
+      "baris ini hanya tersimpan di CSV antrean kurasi.",
+    );
+  }
+
+  const columns = [
+    "crawl_run_id", "source", "source_url", "source_post_id", "dedupe_hash",
+    "title", "company_name", "category", "employment_type",
+    "location_city", "location_province",
+    "salary_min", "salary_max", "salary_period",
+    "requirements", "apply_contact", "raw_text",
+    "posted_at", "crawled_at", "review_status",
+  ];
+  const values: unknown[] = [
     crawlRunId,
     job.source,
     job.source_url,
@@ -125,10 +196,21 @@ export async function insertJobPosting(
     job.posted_at         ?? null,
     job.crawled_at,
     job.review_status,
-    job.review_reasons    ?? [],
   ];
 
-  const result = await (client ?? getPool()).query(query, values);
+  if (withReasons) {
+    columns.push("review_reasons");
+    values.push(job.review_reasons ?? []);
+  }
+
+  const placeholders = columns.map((_, i) => `$${i + 1}`).join(", ");
+  const query =
+    `INSERT INTO raw_job_postings (${columns.join(", ")}) ` +
+    `VALUES (${placeholders}) ` +
+    `ON CONFLICT (dedupe_hash) DO NOTHING ` +
+    `RETURNING id;`;
+
+  const result = await db.query(query, values);
   return (result.rowCount ?? 0) > 0;
 }
 

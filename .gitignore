@@ -28,6 +28,7 @@ scripts/*
 !scripts/test-crawler-lock.ts
 !scripts/test-checkpoint.ts
 !scripts/test-db-staging.ts
+!scripts/import-csv-to-staging.ts
 !scripts/test-review-2026-12-28.ts
 !scripts/build-review-fixture.ts
 !scripts/capture-gemini-raw.ts
